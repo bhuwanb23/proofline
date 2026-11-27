@@ -50,5 +50,17 @@
       "functions/lib/**",
       "coverage"
     ]
-  }
+  },
+  "overrides": [
+    {
+      "include": ["scripts/eval-prompt.ts"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noConsoleLog": "off"
+          }
+        }
+      }
+    }
+  ]
 }

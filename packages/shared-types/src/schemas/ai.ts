@@ -56,6 +56,21 @@ export const ExtractedClaimSchema = z.object({
   index: z.number().int().nonnegative(),
   text: z.string().min(1),
   claimType: ClaimTypeSchema,
+  /**
+   * Relative-time language detected in the claim (Phase 2.2.5, signal 2).
+   *
+   * Derived DETERMINISTICALLY in TypeScript from the claim text, not asked of
+   * the model. The extraction prompt is instructed to never infer or add, and
+   * asking it to also classify temporal language would be one more thing for it
+   * to get wrong — this is a regex over text the model already returned, so it
+   * cannot be hallucinated.
+   */
+  temporalMarker: z
+    .object({
+      present: z.boolean(),
+      marker: z.string().nullable(),
+    })
+    .default({ present: false, marker: null }),
 });
 
 export type ExtractedClaim = z.infer<typeof ExtractedClaimSchema>;
@@ -139,6 +154,28 @@ export const VerdictRequestSchema = z.object({
    * so it does not read a redacted name as a literal one.
    */
   testNamesRedacted: z.boolean().default(false),
+  /*
+   * Staleness (Phase 2.2.5).
+   *
+   * Computed in TypeScript from timestamps the Rust parser produced. Sent to the
+   * juror as an additional input because "this evidence is three weeks old" is a
+   * fact the model cannot derive from the evidence statements — they carry no
+   * dates.
+   *
+   * `deltaHours` is nullable and that null is load-bearing: it distinguishes
+   * "measured N hours ago" (a number the juror can reason about) from "the
+   * author said 'last week'" (a hint with no measurement behind it). Collapsing
+   * them into `stale: boolean` would let the model report a specific age it was
+   * never given.
+   */
+  staleness: z
+    .object({
+      detected: z.boolean(),
+      reason: z.string().nullable(),
+      deltaHours: z.number().nullable(),
+      strong: z.boolean().default(false),
+    })
+    .default({ detected: false, reason: null, deltaHours: null, strong: false }),
 });
 
 export type VerdictRequest = z.infer<typeof VerdictRequestSchema>;

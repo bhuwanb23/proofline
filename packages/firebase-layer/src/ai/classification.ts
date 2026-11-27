@@ -18,6 +18,7 @@ import { normalizeConfidence, normalizeReasoning, normalizeVerdict } from "./nor
 import { JUDGEMENT_SYSTEM_INSTRUCTION, buildVerdictPrompt } from "./prompts";
 import { AI_CALL_DEADLINE_MS, withDeadline, withRetry } from "./retry";
 import { verdictResponseSchema } from "./schemas";
+import { computeStaleness } from "./staleness";
 
 /**
  * Stage 2 — cloud judgement.
@@ -349,6 +350,24 @@ export interface BuildVerdictRequestsInput {
   truncated: boolean;
   /** Generalise identifiers inside test names before they reach the cloud. */
   redactTestNames?: boolean;
+  /*
+   * Staleness inputs (Phase 2.2.5). All optional: a caller that has no
+   * timestamps gets `staleness: detected=false`, which is the honest answer
+   * rather than a synthesised one.
+   */
+  /** Unix seconds from the diff. */
+  latestCommitTimestamp?: number | null;
+  newestFileTimestamp?: number | null;
+  /** ISO string. When absent, only the "diff vs now" signal can fire. */
+  handoffCreatedAt?: string | null;
+  /**
+   * Injected for tests. Production callers omit it and get `Date.now()`.
+   *
+   * A function rather than a number so the request builder reads the clock at
+   * the moment it runs, not at the moment the caller was constructed days ago in
+   * a long-lived closure.
+   */
+  nowMs?: () => number;
 }
 
 /**
@@ -380,6 +399,23 @@ export function buildVerdictRequests(input: BuildVerdictRequestsInput): VerdictR
           })
         : ["No evidence was extracted from the provided diff or test output."];
 
+    /*
+     * Staleness is computed PER CLAIM, not per handoff.
+     *
+     * The same diff can be fresh evidence for "tests pass" and stale evidence
+     * for "the auth migration is complete" — because a claim carrying "last
+     * week" is itself telling you the work predates the write-up, while a claim
+     * about a test run describes the diff directly. One staleness signal shared
+     * across all claims would destroy exactly that distinction.
+     */
+    const staleness = computeStaleness({
+      latestCommitTimestamp: input.latestCommitTimestamp ?? null,
+      newestFileTimestamp: input.newestFileTimestamp ?? null,
+      handoffCreatedAt: input.handoffCreatedAt ?? null,
+      claimText: claim.text,
+      nowMs: (input.nowMs ?? Date.now)(),
+    });
+
     return {
       claimText: claim.text,
       claimType: claim.claimType,
@@ -389,6 +425,7 @@ export function buildVerdictRequests(input: BuildVerdictRequestsInput): VerdictR
       filesChanged: input.filesChanged,
       truncated: input.truncated,
       testNamesRedacted: input.redactTestNames ?? false,
+      staleness,
     };
   });
 }

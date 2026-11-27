@@ -42,8 +42,22 @@ export function guardVerdict(
   let verdict = raw.verdict;
   let adjustmentReason: string | null = null;
 
+  /*
+   * STALE is deliberately NOT softened by truncation.
+   *
+   * The softening rule exists because absence cannot be proven from a partial
+   * diff. Staleness is not an absence claim — it says "this evidence is real but
+   * old", and truncation cannot make evidence younger or older. Softening a STALE
+   * verdict to UNKNOWN here would throw away the one signal staleness detection
+   * exists to deliver.
+   */
+
   /* --- absence cannot be proven from a partial diff --- */
-  if (opts.truncated && (verdict === "UNSUPPORTED" || verdict === "CONTRADICTED")) {
+  if (
+    opts.truncated &&
+    verdict !== "STALE" &&
+    (verdict === "UNSUPPORTED" || verdict === "CONTRADICTED")
+  ) {
     const decisive = kept
       .map((id) => atoms.find((atom) => atom.id === id))
       .filter((atom): atom is EvidenceAtom => atom !== undefined)

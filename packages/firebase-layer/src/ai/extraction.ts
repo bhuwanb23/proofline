@@ -26,6 +26,7 @@ import {
 import { buildExtractionPromptFromInput, getExtractionSystemInstruction } from "./prompts";
 import { AI_CALL_DEADLINE_MS, DEVICE_INIT_DEADLINE_MS, withDeadline, withRetry } from "./retry";
 import { type NoteKind, extractionResponseSchema } from "./schemas";
+import { detectTemporalMarker } from "./staleness";
 
 /**
  * Stage 1 — on-device claim extraction.
@@ -414,13 +415,29 @@ export async function extractClaims(
   if (Array.isArray(rawClaims)) {
     const normalized = normalizeClaims(rawClaims);
     repairs.push(...normalized.repairs);
-    if (normalized.claims.length === 0) {
+
+    /*
+     * Temporal markers are computed HERE, deterministically, from the claim
+     * text (Phase 2.2.5, signal 2).
+     *
+     * Not asked of the model. The extraction prompt is instructed never to
+     * infer or add, and asking it to also classify temporal language would be
+     * one more thing for it to get wrong — this is a regex over text the model
+     * already produced, so the result cannot be hallucinated and cannot
+     * disagree with the claim string it describes.
+     */
+    const withMarkers = normalized.claims.map((claim) => ({
+      ...claim,
+      temporalMarker: detectTemporalMarker(claim.text),
+    }));
+
+    if (withMarkers.length === 0) {
       // Failure 3 in the spec: no claims is not a crash, it is an answer. It
       // throws here because the CALLER decides what to show, and ""no claims""
       // deserves its own screen rather than a banner over an empty list.
       throw new ExtractionError("No verifiable claims were found", "empty");
     }
-    parsed = { ...(parsed as Record<string, unknown>), claims: normalized.claims };
+    parsed = { ...(parsed as Record<string, unknown>), claims: withMarkers };
   }
 
   /* --- Failure 4: zero abstraction confidence --------------------- */

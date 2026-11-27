@@ -60,9 +60,10 @@ export type {
 export { guardVerdict, fallbackVerdict, validateCitations } from "./ai/guard";
 export type { GuardedVerdict } from "./ai/guard";
 export {
-  EXTRACTION_SYSTEM_INSTRUCTION,
+  DEFAULT_EXTRACTION_VERSION,
+  EXTRACTION_PROMPTS,
   JUDGEMENT_SYSTEM_INSTRUCTION,
-  PROMPT_VERSION,
+  JUDGEMENT_VERSION,
   buildExtractionPrompt,
   buildExtractionPromptFromInput,
   buildVerdictPrompt,

@@ -119,6 +119,15 @@ export function useHandoffVerification() {
     run: RunHandle,
     ownerUid: string
   ): Promise<VerifyOutcome> {
+    /*
+     * Captured once, at the start of the run, and used as the handoff's
+     * creation time for staleness comparison. Reading the clock later would
+     * shift the delta by however long extraction and classification took —
+     * small here, but the kind of drift that turns a 6.99-day gap into a
+     * 7.01-day one and flips a verdict.
+     */
+    const startedAt = Date.now();
+
     const parsedInput = HandoffInputSchema.safeParse(input);
     if (!parsedInput.success) {
       const detail = parsedInput.error.issues
@@ -356,6 +365,20 @@ export function useHandoffVerification() {
         total: evidence.testStats.total,
       },
       truncated: budget.truncated,
+      /*
+       * Staleness inputs (Phase 2.2.5). The Rust/TS parser produced these
+       * timestamps from the diff headers; the comparison against the handoff's
+       * creation time happens in `buildVerdictRequests`.
+       *
+       * `handoffCreatedAt` is the run's own start time. A handoff is created and
+       * verified within seconds, so "when the handoff was written" and "when the
+       * run started" are the same moment to any threshold measured in days —
+       * and using the client clock here avoids a Firestore round-trip that would
+       * return a server timestamp equal to now anyway.
+       */
+      latestCommitTimestamp: evidence.diffStats.latestCommitTimestamp,
+      newestFileTimestamp: evidence.diffStats.newestFileTimestamp,
+      handoffCreatedAt: new Date(startedAt).toISOString(),
     });
 
     await classifyAllClaims(

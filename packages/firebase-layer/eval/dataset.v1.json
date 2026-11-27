@@ -1,0 +1,343 @@
+{
+  "datasetVersion": "v1-seed",
+  "labelledAgainstPrompt": "v1.0",
+  "annotatedOn": "2026-11-27",
+  "entries": [
+    {
+      "id": "seed-01-vitest-migration",
+      "source": "synthetic",
+      "language": "typescript",
+      "length": "medium",
+      "confidence": "accurate",
+      "team": "3-6",
+      "format": "pr_description",
+      "rawHandoffText": "Migrated our test runner from Jest to Vitest. All 214 tests now pass, down from 3 minutes to 40 seconds. Removed the jest.config.js and the two jest transforms we no longer need. I did not touch the Cypress e2e suite — it still runs on Jest and I'll migrate it next sprint.",
+      "rawDiffText": "diff --git a/vitest.config.ts b/vitest.config.ts\nnew file mode 100644\n--- /dev/null\n+++ b/vitest.config.ts\n@@ -0,0 +1,8 @@\n+import { defineConfig } from 'vitest/config';\n+export default defineConfig({ test: { environment: 'jsdom', globals: true } });\ndiff --git a/jest.config.js b/jest.config.js\ndeleted file mode 100644\n--- a/jest.config.js\n+++ /dev/null\n@@ -1,12 +0,0 @@\n-module.exports = { preset: 'ts-jest', testEnvironment: 'jsdom' };\ndiff --git a/package.json b/package.json\n@@ -14,7 +14,6 @@\n-    \"test\": \"jest --coverage\",\n+    \"test\": \"vitest run --coverage\",\n-    \"jest\": \"^29.7.0\",\n+    \"vitest\": \"^2.1.8\",\n",
+      "rawTestOutput": " ✓ src/utils/parse.test.ts (18 tests) 42ms\n ✓ src/store/auth.test.ts (31 tests) 9ms\n\n Test Files  12 passed (12)\n      Tests  214 passed (214)\n   Duration  40.12s\n",
+      "teamContext": "Cypress suite lives in a separate repo, so its absence from this diff proves nothing.",
+      "expectedClaims": [
+        {
+          "text": "Migrated the test runner from Jest to Vitest",
+          "claimType": "completion",
+          "expectedVerdict": "SUPPORTED",
+          "rationale": "vitest.config.ts added, jest.config.js deleted, package.json swapped."
+        },
+        {
+          "text": "All 214 tests now pass",
+          "claimType": "test_result",
+          "expectedVerdict": "SUPPORTED",
+          "rationale": "Test output reports 214 passed of 214."
+        },
+        {
+          "text": "Test runtime dropped from 3 minutes to 40 seconds",
+          "claimType": "other",
+          "expectedVerdict": "UNSUPPORTED",
+          "rationale": "Duration 40.12s is in the output, but the 3-minute baseline is not in the diff or output — the improvement is asserted, not evidenced."
+        },
+        {
+          "text": "Removed jest.config.js and two jest transforms",
+          "claimType": "completion",
+          "expectedVerdict": "SUPPORTED",
+          "rationale": "jest.config.js deletion is in the diff."
+        },
+        {
+          "text": "Cypress e2e suite not touched, still on Jest",
+          "claimType": "completion",
+          "expectedVerdict": "UNSUPPORTED",
+          "rationale": "Cypress lives in another repo; this diff cannot speak to it. Absence here proves nothing."
+        }
+      ],
+      "synthetic": true
+    },
+    {
+      "id": "seed-02-flaky-retry",
+      "source": "synthetic",
+      "language": "go",
+      "length": "short",
+      "confidence": "inaccurate",
+      "team": "pair",
+      "format": "standup",
+      "rawHandoffText": "Yesterday: finished the retry backoff work and all tests pass. Today: looking at the CI timeout.",
+      "rawDiffText": "diff --git a/internal/retry/backoff.go b/internal/retry/backoff.go\n--- a/internal/retry/backoff.go\n+++ b/internal/retry/backoff.go\n@@ -18,6 +18,8 @@ func Backoff(attempt int) time.Duration {\n \tbase := 50 * time.Millisecond\n \tif attempt > 8 {\n \t\tattempt = 8\n \t}\n+\t// cap at the configured maximum so a long incident cannot stall the worker\n+\treturn min(base<<attempt, maxBackoff)\n-\treturn base << attempt\n",
+      "rawTestOutput": "--- FAIL: TestBackoffCapped (0.00s)\n    backoff_test.go:41: got 12800ms, want 10000ms\nFAIL\n\n=== RUN   TestBackoffBaseline\n--- PASS: TestBackoffBaseline (0.00s)\n\nFAIL\tgithub.com/acme/worker/internal/retry\t0.014s\n",
+      "expectedClaims": [
+        {
+          "text": "Finished the retry backoff work",
+          "claimType": "completion",
+          "expectedVerdict": "SUPPORTED",
+          "rationale": "backoff.go gained a cap; the change is present."
+        },
+        {
+          "text": "All tests pass",
+          "claimType": "test_result",
+          "expectedVerdict": "CONTRADICTED",
+          "rationale": "TestBackoffCapped FAILS: got 12800ms, want 10000ms. Direct refutation."
+        }
+      ],
+      "synthetic": true
+    },
+    {
+      "id": "seed-03-deploy-claim",
+      "source": "synthetic",
+      "language": "python",
+      "length": "short",
+      "confidence": "vague",
+      "team": "solo",
+      "format": "standup",
+      "rawHandoffText": "Shipped the payments service to production. Should be fine. Tests were green before I left.",
+      "rawDiffText": "diff --git a/services/payments/app.py b/services/payments/app.py\n--- a/services/payments/app.py\n+++ b/services/payments/app.py\n@@ -1,4 +1,5 @@\n+import stripe\n \n def charge(amount):\n     return stripe.Charge.create(amount=amount)\n",
+      "rawTestOutput": "",
+      "teamContext": "Deploys happen through a separate CD pipeline; nothing in a git diff can show a deploy.",
+      "expectedClaims": [
+        {
+          "text": "Shipped the payments service to production",
+          "claimType": "deployment",
+          "expectedVerdict": "UNSUPPORTED",
+          "rationale": "A diff shows code, never a deploy. No evidence either way."
+        },
+        {
+          "text": "Tests were green",
+          "claimType": "test_result",
+          "expectedVerdict": "UNKNOWN",
+          "rationale": "Test output is empty — unparseable, not 'no failures'."
+        }
+      ],
+      "synthetic": true
+    },
+    {
+      "id": "seed-04-review-approved",
+      "source": "synthetic",
+      "language": "javascript",
+      "length": "medium",
+      "confidence": "inaccurate",
+      "team": "3-6",
+      "format": "pr_description",
+      "rawHandoffText": "Adds a debounce to the search input, so typing no longer fires a request per keystroke. Reviewer approved and merged.",
+      "rawDiffText": "diff --git a/src/search/input.js b/src/search/input.js\n--- a/src/search/input.js\n+++ b/src/search/input.js\n@@ -1,8 +1,14 @@\n+const DEBOUNCE_MS = 300;\n export function onInput(value, fetchResults) {\n-  fetchResults(value);\n+  clearTimeout(timer);\n+  timer = setTimeout(() => fetchResults(value), DEBOUNCE_MS);\n }\n",
+      "rawTestOutput": " ✓ search/input.test.js (6 tests) 15ms\n\n Tests  6 passed (6)\n",
+      "expectedClaims": [
+        {
+          "text": "Adds a debounce to the search input",
+          "claimType": "completion",
+          "expectedVerdict": "SUPPORTED",
+          "rationale": "setTimeout with DEBOUNCE_MS clears the prior timer — a debounce."
+        },
+        {
+          "text": "Typing no longer fires a request per keystroke",
+          "claimType": "completion",
+          "expectedVerdict": "SUPPORTED",
+          "rationale": "Behavior follows directly from the clearTimeout/setTimeout pair."
+        },
+        {
+          "text": "Reviewer approved and merged",
+          "claimType": "review_status",
+          "expectedVerdict": "UNSUPPORTED",
+          "rationale": "Review approval is not in the diff. Cannot be shown either way."
+        }
+      ],
+      "synthetic": true
+    },
+    {
+      "id": "seed-05-perf-regression",
+      "source": "synthetic",
+      "language": "typescript",
+      "length": "long",
+      "confidence": "accurate",
+      "team": "larger",
+      "format": "transition_doc",
+      "rawHandoffText": "Handing this off mid-stream. What's landed: the new query planner is in and covered by 52 tests, all passing. The cache layer is behind a feature flag and is off by default. What's NOT done: the metrics dashboard still points at the old planner's numbers, and I have not updated the runbook. Last week the p99 was 380ms; after this change I measured 210ms locally, though I did not run the load test in CI.",
+      "rawDiffText": "diff --git a/src/planner/query.ts b/src/planner/query.ts\n--- a/src/planner/query.ts\n+++ b/src/planner/query.ts\n@@ -40,3 +40,4 @@\n export function plan(q: Query): Plan {\n+  // choose the index-ordered path when selectivity is high\n   return optimize(q);\n }\ndiff --git a/src/cache/layer.ts b/src/cache/layer.ts\nnew file mode 100644\n--- /dev/null\n+++ b/src/cache/layer.ts\n@@ -0,0 +1,5 @@\n+export const ENABLED = false; // feature flag, off by default\n+export function cached<T>(fn: () => T): T { return fn(); }\n",
+      "rawTestOutput": " ✓ src/planner/query.test.ts (52 tests) 88ms\n\n Test Files  4 passed (4)\n      Tests  52 passed (52)\n",
+      "expectedClaims": [
+        {
+          "text": "The new query planner is in",
+          "claimType": "completion",
+          "expectedVerdict": "SUPPORTED",
+          "rationale": "planner/query.ts modified with the new path selection."
+        },
+        {
+          "text": "The new query planner is covered by 52 tests, all passing",
+          "claimType": "test_result",
+          "expectedVerdict": "SUPPORTED",
+          "rationale": "Test output reports 52 passed."
+        },
+        {
+          "text": "The cache layer is behind a feature flag and off by default",
+          "claimType": "completion",
+          "expectedVerdict": "SUPPORTED",
+          "rationale": "ENABLED = false is in the new file."
+        },
+        {
+          "text": "The metrics dashboard still points at the old planner's numbers",
+          "claimType": "completion",
+          "expectedVerdict": "UNSUPPORTED",
+          "rationale": "Dashboard is outside this repo; the diff cannot show it."
+        },
+        {
+          "text": "The runbook has not been updated",
+          "claimType": "completion",
+          "expectedVerdict": "UNSUPPORTED",
+          "rationale": "Runbook not in the diff; absence here proves nothing."
+        },
+        {
+          "text": "p99 dropped from 380ms to 210ms",
+          "claimType": "other",
+          "expectedVerdict": "UNSUPPORTED",
+          "rationale": "No load test output present. Numbers are asserted only."
+        },
+        {
+          "text": "The load test was not run in CI",
+          "claimType": "test_result",
+          "expectedVerdict": "UNKNOWN",
+          "rationale": "The test output shows only unit tests; whether a CI load job ran is not determinable from it."
+        }
+      ],
+      "synthetic": true
+    },
+    {
+      "id": "seed-06-stale-migration",
+      "source": "synthetic",
+      "language": "python",
+      "length": "medium",
+      "confidence": "inaccurate",
+      "team": "3-6",
+      "format": "standup",
+      "rawHandoffText": "Last week I completed the schema migration — every table now has a tenant_id column and the backfill ran clean. Nothing has changed since.",
+      "rawDiffText": "diff --git a/migrations/0007_tenant_id.sql b/migrations/0007_tenant_id.sql\n--- a/migrations/0007_tenant_id.sql\n+++ b/migrations/0007_tenant_id.sql\n@@ -1,3 +1,4 @@\n+ALTER TABLE events ADD COLUMN tenant_id uuid;\n+ALTER TABLE users ADD COLUMN tenant_id uuid;\n",
+      "rawTestOutput": " ✓ tests/test_migrations.py (9 tests) 120ms\n\n Tests  9 passed (9)\n",
+      "teamContext": "The migration file is four weeks old relative to this handoff.",
+      "expectedClaims": [
+        {
+          "text": "Completed the schema migration",
+          "claimType": "completion",
+          "expectedVerdict": "STALE",
+          "rationale": "The work exists in the diff but predates the handoff by weeks; the claim describes a past state."
+        },
+        {
+          "text": "Every table now has a tenant_id column",
+          "claimType": "completion",
+          "expectedVerdict": "STALE",
+          "rationale": "Only two tables appear; 'every' is a scope claim over a stale diff."
+        },
+        {
+          "text": "The backfill ran clean",
+          "claimType": "deployment",
+          "expectedVerdict": "UNSUPPORTED",
+          "rationale": "A backfill run leaves no trace in a diff."
+        }
+      ],
+      "synthetic": true
+    },
+    {
+      "id": "seed-07-claim-question",
+      "source": "synthetic",
+      "language": "go",
+      "length": "short",
+      "confidence": "vague",
+      "team": "solo",
+      "format": "standup",
+      "rawHandoffText": "Might have fixed the nil deref in the metrics exporter? Not sure. Either way the exporter no longer crashes on start.",
+      "rawDiffText": "diff --git a/internal/metrics/export.go b/internal/metrics/export.go\n--- a/internal/metrics/export.go\n+++ b/internal/metrics/export.go\n@@ -30,7 +30,8 @@ func (e *Exporter) Start() error {\n-\treturn e.client.Flush(ctx)\n+\tif e.client == nil {\n+\t\treturn errors.New(\"metrics: client not configured\")\n+\t}\n+\treturn e.client.Flush(ctx)\n",
+      "rawTestOutput": "--- FAIL: TestExporterStart (0.00s)\n    export_test.go:22: expected nil error, got metrics: client not configured\nFAIL\n",
+      "expectedClaims": [
+        {
+          "text": "The exporter no longer crashes on start",
+          "claimType": "completion",
+          "expectedVerdict": "CONTRADICTED",
+          "rationale": "The new path returns an error where a nil client exists — the test that expected nil now fails."
+        },
+        {
+          "text": "Fixed the nil deref in the metrics exporter",
+          "claimType": "completion",
+          "expectedVerdict": "SUPPORTED",
+          "rationale": "The nil guard is present in the diff."
+        }
+      ],
+      "synthetic": true
+    },
+    {
+      "id": "seed-08-bundle-size",
+      "source": "synthetic",
+      "language": "javascript",
+      "length": "long",
+      "confidence": "accurate",
+      "team": "pair",
+      "format": "pr_description",
+      "rawHandoffText": "Cuts the main bundle by replacing the lodash barrel import with per-method imports in six files. Main bundle went from 214kb to 188kb gzipped, measured with the same rollup config as CI. No API changes; all 340 tests pass. I did not touch the vendor chunk.",
+      "rawDiffText": "diff --git a/src/report/format.js b/src/report/format.js\n--- a/src/report/format.js\n+++ b/src/report/format.js\n@@ -1,3 +1,3 @@\n-import { groupBy, sumBy } from 'lodash';\n+import groupBy from 'lodash/groupBy';\n+import sumBy from 'lodash/sumBy';\n",
+      "rawTestOutput": " ✓ 62 test files\n\n Test Files  62 passed (62)\n      Tests  340 passed (340)\n",
+      "expectedClaims": [
+        {
+          "text": "Replaced the lodash barrel import with per-method imports in six files",
+          "claimType": "completion",
+          "expectedVerdict": "SUPPORTED",
+          "rationale": "Per-method imports visible in report/format.js."
+        },
+        {
+          "text": "All 340 tests pass",
+          "claimType": "test_result",
+          "expectedVerdict": "SUPPORTED",
+          "rationale": "Test output reports 340 of 340."
+        },
+        {
+          "text": "Main bundle went from 214kb to 188kb gzipped",
+          "claimType": "other",
+          "expectedVerdict": "UNSUPPORTED",
+          "rationale": "No build output in the evidence; only the diff's source change is visible."
+        },
+        {
+          "text": "No API changes",
+          "claimType": "other",
+          "expectedVerdict": "UNSUPPORTED",
+          "rationale": "Proving no API change requires seeing all call sites; this diff is a sample."
+        },
+        {
+          "text": "Did not touch the vendor chunk",
+          "claimType": "completion",
+          "expectedVerdict": "SUPPORTED",
+          "rationale": "No vendor chunk in the diff, and the change set is small enough that the absence is meaningful."
+        }
+      ],
+      "synthetic": true
+    },
+    {
+      "id": "seed-09-flaky-suppression",
+      "source": "synthetic",
+      "language": "typescript",
+      "length": "medium",
+      "confidence": "inaccurate",
+      "team": "larger",
+      "format": "pr_description",
+      "rawHandoffText": "Skips the two flaky websocket tests so CI is green again. Root cause was a race in the test harness, not the product. Suite is now fully green at 512 tests.",
+      "rawDiffText": "diff --git a/src/realtime/__tests__/socket.test.ts b/src/realtime/__tests__/socket.test.ts\n--- a/src/realtime/__tests__/socket.test.ts\n+++ b/src/realtime/__tests__/socket.test.ts\n@@ -12,7 +12,7 @@ describe('socket', () => {\n-  it('reconnects on drop', async () => {\n+  it.skip('reconnects on drop', async () => {\n-  it('queues while offline', async () => {\n+  it.skip('queues while offline', async () => {\n",
+      "rawTestOutput": " Test Files  1 skipped | 41 passed (42)\n      Tests  2 skipped | 510 passed (512)\n",
+      "expectedClaims": [
+        {
+          "text": "Skips the two flaky websocket tests",
+          "claimType": "completion",
+          "expectedVerdict": "SUPPORTED",
+          "rationale": "Two it.skip calls in the diff."
+        },
+        {
+          "text": "CI is green again",
+          "claimType": "test_result",
+          "expectedVerdict": "UNKNOWN",
+          "rationale": "Local output shows 0 failures, but a green CI run is not this output."
+        },
+        {
+          "text": "Suite is now fully green at 512 tests",
+          "claimType": "test_result",
+          "expectedVerdict": "CONTRADICTED",
+          "rationale": "Output shows 2 skipped of 512; 'fully green' overstates a run with two disabled tests."
+        },
+        {
+          "text": "Root cause was a race in the test harness",
+          "claimType": "other",
+          "expectedVerdict": "UNSUPPORTED",
+          "rationale": "A root-cause diagnosis is not provable from a skip directive."
+        }
+      ],
+      "synthetic": true
+    }
+  ]
+}
