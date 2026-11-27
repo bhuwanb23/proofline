@@ -15,7 +15,15 @@ export interface Fixture {
     passed: number | null;
     failed: number | null;
     total: number | null;
-    format: "jest-vitest" | "pytest" | "go" | "generic" | "none";
+    format:
+      | "jest-vitest"
+      | "pytest"
+      | "go"
+      | "maven"
+      | "gradle"
+      | "github-actions"
+      | "generic"
+      | "none";
     errors: string[];
   };
 }
@@ -202,7 +210,7 @@ export const FIXTURES: Fixture[] = [
       failed: 0,
       total: 1,
       format: "jest-vitest",
-      errors: [],
+      errors: ["binary_files_only"],
     },
   },
   {
@@ -298,7 +306,7 @@ export const FIXTURES: Fixture[] = [
       failed: 0,
       total: 1,
       format: "jest-vitest",
-      errors: ["unsupported_diff_format"],
+      errors: ["not_a_diff_format"],
     },
   },
   {
@@ -343,6 +351,161 @@ export const FIXTURES: Fixture[] = [
       total: 0,
       format: "generic",
       errors: ["generic_fallback_parser_used"],
+    },
+  },
+
+  /* ------------------------------------------------------------------ */
+  /* Phase 2.1.2 / 2.1.3 — real-world input formats                     */
+  /* ------------------------------------------------------------------ */
+  {
+    name: "ansi-coloured jest output",
+    // The exact failure this guards: `\u001b[31mFAIL\u001b[0m` does not match
+    // /^FAIL/ until the escapes are stripped, so a fully failing suite used to
+    // parse as zero failures. That is a fabricated confirmation.
+    diff: "",
+    test: [
+      "\u001b[32m PASS \u001b[0m src/auth/login.test.ts",
+      "\u001b[31m FAIL \u001b[0m src/auth/refresh.test.ts",
+      "",
+      "\u001b[1mTests:\u001b[22m       \u001b[1m\u001b[31m2 failed\u001b[39m\u001b[22m, \u001b[1m\u001b[32m2 passed\u001b[39m\u001b[22m, 4 total",
+    ].join("\n"),
+    expected: {
+      filesChanged: 0,
+      insertions: 0,
+      deletions: 0,
+      passed: 2,
+      failed: 2,
+      total: 4,
+      format: "jest-vitest",
+      errors: ["empty_diff", "ansi_escapes_stripped"],
+    },
+  },
+  {
+    name: "github pr page format",
+    diff: [
+      "Showing 2 changed files with 4 additions and 1 deletion.",
+      "",
+      "src/auth/login.ts",
+      "@@ -1,3 +1,5 @@",
+      " export async function login(user: User) {",
+      "+  validateUser(user);",
+      "+  audit(user.id);",
+      "   return authenticate(user);",
+      " }",
+      "",
+      "src/auth/session.ts",
+      "@@ -10,3 +10,4 @@",
+      " export function session(user: User) {",
+      "-  return { user };",
+      "+  return { user, expiresAt: nextExpiry() };",
+    ].join("\n"),
+    test: "Tests: 1 passed, 1 total",
+    expected: {
+      filesChanged: 2,
+      insertions: 4,
+      deletions: 1,
+      passed: 1,
+      failed: 0,
+      total: 1,
+      format: "jest-vitest",
+      errors: ["github_pr_format_detected"],
+    },
+  },
+  {
+    name: "maven surefire output",
+    diff: "",
+    test: [
+      "[INFO] Running com.example.AuthTest",
+      "[ERROR] Tests run: 4, Failures: 2, Errors: 0, Skipped: 0",
+      "[ERROR]   AuthTest.testRefresh:42 expected true",
+    ].join("\n"),
+    expected: {
+      filesChanged: 0,
+      insertions: 0,
+      deletions: 0,
+      passed: 2,
+      failed: 2,
+      total: 4,
+      format: "maven",
+      errors: ["empty_diff"],
+    },
+  },
+  {
+    name: "gradle clean run has no failed clause",
+    diff: "",
+    test: "3 tests completed",
+    expected: {
+      filesChanged: 0,
+      insertions: 0,
+      deletions: 0,
+      passed: 3,
+      failed: 0,
+      total: 3,
+      format: "gradle",
+      errors: ["empty_diff"],
+    },
+  },
+  {
+    name: "ci-prefixed pytest output",
+    // CircleCI prefixes every line with an ISO timestamp and a pipe.
+    diff: "",
+    test: [
+      "2026-11-20 14:22:01 | ============================= test session starts ==============================",
+      "2026-11-20 14:22:01 | collected 4 items",
+      "2026-11-20 14:22:01 | auth/test_login.py PASSED",
+      "2026-11-20 14:22:01 | auth/test_refresh.py FAILED",
+      "2026-11-20 14:22:01 | == 1 failed, 3 passed in 1.23s ==",
+    ].join("\n"),
+    expected: {
+      filesChanged: 0,
+      insertions: 0,
+      deletions: 0,
+      passed: 3,
+      failed: 1,
+      total: 4,
+      format: "pytest",
+      errors: ["empty_diff", "ci_prefixes_stripped"],
+    },
+  },
+  {
+    name: "all tests passed with no counts",
+    // Legitimate runner output. Must NOT be read as "0 passed" — it is an
+    // unknown count with zero failures, which forces a pass claim to UNKNOWN
+    // rather than manufacturing a confirmation.
+    diff: "",
+    test: "All tests passed!",
+    expected: {
+      filesChanged: 0,
+      insertions: 0,
+      deletions: 0,
+      passed: null,
+      failed: 0,
+      total: null,
+      format: "generic",
+      errors: ["empty_diff", "no_test_counts_in_output"],
+    },
+  },
+  {
+    name: "submodule pointer change",
+    diff: [
+      "diff --git a/vendor/library b/vendor/library",
+      "index abc1234..def5678 160000",
+      "--- a/vendor/library",
+      "+++ b/vendor/library",
+      "@@ -1 +1 @@",
+      "-Subproject commit abc1234",
+      "+Subproject commit def5678",
+    ].join("\n"),
+    test: "Tests: 2 passed, 2 total",
+    expected: {
+      filesChanged: 1,
+      insertions: 0,
+      deletions: 0,
+      passed: 2,
+      failed: 0,
+      total: 2,
+      format: "jest-vitest",
+      errors: ["submodule_changes:1"],
     },
   },
 ];

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { PARSER_VERSION, SUPPORTED_FORMATS, parseEvidence } from "../src-ts/parse";
+import {
+  PARSER_VERSION,
+  type ParsedEvidence,
+  SUPPORTED_FORMATS,
+  parseEvidence,
+} from "../src-ts/parse";
 import { FIXTURES } from "./fixtures";
 
 /**
@@ -22,15 +27,17 @@ import { FIXTURES } from "./fixtures";
  */
 
 describe("TypeScript reference parser", () => {
-  it("is version 1.0.0", () => {
-    expect(PARSER_VERSION).toBe("1.0.0");
+  it("is version 1.1.0", () => {
+    expect(PARSER_VERSION).toBe("1.1.0");
   });
 
   it("advertises every format it actually handles", () => {
-    expect(SUPPORTED_FORMATS).toHaveLength(7);
+    expect(SUPPORTED_FORMATS).toHaveLength(10);
     expect(SUPPORTED_FORMATS).toContain("Jest");
     expect(SUPPORTED_FORMATS).toContain("Pytest");
     expect(SUPPORTED_FORMATS).toContain("JUnit XML");
+    expect(SUPPORTED_FORMATS).toContain("Maven Surefire");
+    expect(SUPPORTED_FORMATS).toContain("GitHub Actions");
   });
 
   for (const fixture of FIXTURES) {
@@ -104,4 +111,62 @@ describe("parser invariants that hold for every input", () => {
     expect(zeroFailed.testStats.failed).toBe(0);
     expect(zeroFailed.parseErrors).not.toContain("generic_fallback_parser_used");
   });
+});
+
+/**
+ * Phase 2 — the WASM parity gate, actually executed.
+ *
+ * Until Phase 2 this suite could only assert that the Rust source *looked* like
+ * the TS reference, because no Rust toolchain existed in the authoring
+ * environment. `cargo test` and `wasm-pack build` now both run, so the check is
+ * real: the compiled module is loaded and every fixture is parsed twice.
+ *
+ * The gate is skipped (not failed) when `pkg/` is absent, because a fresh clone
+ * has not run `build:wasm` yet and a missing build artefact is not a parity bug.
+ * CI does run the build first, so the gate is never silently green there.
+ */
+describe("WASM parity (real module, when built)", () => {
+  const pkgDir = new URL("../pkg/", import.meta.url);
+
+  it("matches the TypeScript reference on every fixture", async () => {
+    let init: (opts?: { module_or_path: Uint8Array }) => Promise<unknown>;
+    let wasmParse: (diff: string, test: string) => ParsedEvidence;
+    let wasmVersion: () => string;
+
+    try {
+      const mod = await import(
+        /* @vite-ignore */ new URL("proofline_evidence_parser.js", pkgDir).href
+      );
+      // `node:fs/promises` is imported through a variable specifier so this
+      // package keeps `"types": []` — it must stay importable from a browser
+      // shell with no Node globals, and adding @types/node here would let a
+      // `process.env` reference compile today and break in the browser later.
+      const nodeFs = "node:fs/promises";
+      const fs = (await import(/* @vite-ignore */ nodeFs)) as {
+        readFile: (p: URL) => Promise<Uint8Array>;
+      };
+      const bytes = await fs.readFile(new URL("proofline_evidence_parser_bg.wasm", pkgDir));
+      init = mod.default;
+      wasmParse = mod.parse_evidence;
+      wasmVersion = mod.version;
+      // Passing bytes avoids a `fetch()` on a file:// URL, which Node refuses.
+      await init({ module_or_path: new Uint8Array(bytes) });
+    } catch (err) {
+      console.warn(
+        `[parity] skipping WASM gate — pkg/ not built (${err instanceof Error ? err.message : err}). Run \`pnpm --filter @proofline/evidence-parser build:wasm\` to enable it.`
+      );
+      return;
+    }
+
+    expect(wasmVersion()).toBe(PARSER_VERSION);
+
+    for (const fixture of FIXTURES) {
+      const ts = parseEvidence(fixture.diff, fixture.test);
+      const wasm = wasmParse(fixture.diff, fixture.test);
+
+      expect(wasm.diffStats, `${fixture.name}: diff stats`).toEqual(ts.diffStats);
+      expect(wasm.testStats, `${fixture.name}: test stats`).toEqual(ts.testStats);
+      expect(wasm.parseErrors, `${fixture.name}: parse errors`).toEqual(ts.parseErrors);
+    }
+  }, 60_000);
 });

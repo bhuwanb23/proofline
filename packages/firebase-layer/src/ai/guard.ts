@@ -102,10 +102,13 @@ function isTestClaim(raw: VerdictResponse, atoms: EvidenceAtom[], kept: string[]
  * and defaulting to the optimistic verdict is how a flaky network turns into a
  * fabricated confirmation.
  */
-export function fallbackVerdict(reason: string): GuardedVerdict {
+export function fallbackVerdict(reason: string, repairs: string[] = []): GuardedVerdict {
   return {
     verdict: "UNKNOWN" as Verdict,
-    reasoning: "Classification failed — please try again.",
+    reasoning:
+      repairs.includes("empty_reasoning") || repairs.length > 0
+        ? "Classification failed — marked Unknown rather than guessed."
+        : "Classification failed — please try again.",
     citedAtomIds: [],
     confidence: 0,
     rejectedCitations: [],

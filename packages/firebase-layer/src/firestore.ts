@@ -170,6 +170,30 @@ export async function setHandoffEvidenceAtoms(
   });
 }
 
+/**
+ * Persists Stage 1's abstraction.
+ *
+ * This is what the evidence drawer's "Abstracted evidence" panel renders, and
+ * it is the only place a judge can verify the privacy claim directly: the panel
+ * shows exactly what the cloud tier was given, and it is never raw source.
+ */
+export async function setHandoffAbstraction(
+  db: Firestore,
+  handoffId: string,
+  abstraction: {
+    notes: { claimIndexes: number[]; kind: string; statement: string }[];
+    summary: string;
+    confidence: number;
+  }
+): Promise<void> {
+  await updateDoc(doc(db, HANDOFF_COLLECTION, handoffId), {
+    abstractionNotes: abstraction.notes,
+    abstractionSummary: abstraction.summary,
+    abstractionConfidence: abstraction.confidence,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
 export async function setHandoffClaimCount(
   db: Firestore,
   handoffId: string,
@@ -381,6 +405,10 @@ function parseHandoff(id: string, data: Record<string, unknown>): HandoffDoc {
     classifiedCount: data.classifiedCount ?? 0,
     routing: data.routing ?? { extraction: "in_cloud", judgement: "in_cloud", escalated: 0 },
     evidenceAtoms: Array.isArray(data.evidenceAtoms) ? data.evidenceAtoms : [],
+    abstractionNotes: Array.isArray(data.abstractionNotes) ? data.abstractionNotes : [],
+    abstractionSummary: typeof data.abstractionSummary === "string" ? data.abstractionSummary : "",
+    abstractionConfidence:
+      typeof data.abstractionConfidence === "number" ? data.abstractionConfidence : 0,
     createdAt: toIso(data.createdAt),
     updatedAt: toIso(data.updatedAt),
   };

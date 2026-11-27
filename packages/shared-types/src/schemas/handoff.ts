@@ -74,6 +74,27 @@ export const HandoffSchema = z.object({
    */
   evidenceAtoms: z.array(EvidenceAtomSchema).default([]),
 
+  /**
+   * Stage 1's abstraction — what the ON-DEVICE model concluded before anything
+   * reached the cloud.
+   *
+   * Safe to persist because it is already the redacted form: these are the
+   * conclusions, never the input. Storing them is what lets the evidence
+   * drawer show "this is everything the cloud tier received", which is the
+   * privacy boundary made inspectable rather than asserted.
+   */
+  abstractionNotes: z
+    .array(
+      z.object({
+        claimIndexes: z.array(z.number().int().nonnegative()),
+        kind: z.string(),
+        statement: z.string(),
+      })
+    )
+    .default([]),
+  abstractionSummary: z.string().default(""),
+  abstractionConfidence: z.number().min(0).max(1).default(0),
+
   claimCount: z.number().int().nonnegative().default(0),
   classifiedCount: z.number().int().nonnegative().default(0),
 

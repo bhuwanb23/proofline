@@ -80,8 +80,24 @@ export const TestStatsSchema = z.object({
   skipped: Count,
   total: Count,
   failedTestNames: z.array(z.string()),
-  /** Which parser matched: jest-vitest | pytest | go | generic | none. */
-  format: z.enum(["jest-vitest", "pytest", "go", "generic", "none"]),
+  /**
+   * Which parser matched.
+   *
+   * Phase 2 added `maven` (Surefire), `gradle`, `github-actions` and `ci-generic`
+   * because real developers paste CI output, and "generic" was doing five jobs
+   * badly. The enum is exhaustive so the evidence drawer can name the format it
+   * used instead of shrugging.
+   */
+  format: z.enum([
+    "jest-vitest",
+    "pytest",
+    "go",
+    "maven",
+    "gradle",
+    "github-actions",
+    "generic",
+    "none",
+  ]),
 });
 
 export type TestStats = z.infer<typeof TestStatsSchema>;

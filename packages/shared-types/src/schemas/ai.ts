@@ -15,7 +15,22 @@ import { ClaimTypeSchema, InferenceSourceSchema, VerdictSchema } from "./claim";
 /* Stage 1 — on-device extraction                                     */
 /* ------------------------------------------------------------------ */
 
-export const ESCALATION_REASONS = ["diff_too_large", "nano_unavailable", "low_confidence"] as const;
+/**
+ * Why a run was handed from the on-device tier to the cloud tier.
+ *
+ * `zero_confidence` is distinct from `low_confidence` and it matters that they
+ * are separate values: the model returning confidence EXACTLY 0 is a
+ * well-formed response that says "I could not do this at all", whereas
+ * `low_confidence` says "I did it and I am unsure". Collapsing them would make
+ * the diagnostics log unable to distinguish a broken extraction prompt from a
+ * genuinely hard handoff — the two failures that need different fixes.
+ */
+export const ESCALATION_REASONS = [
+  "diff_too_large",
+  "nano_unavailable",
+  "low_confidence",
+  "zero_confidence",
+] as const;
 
 export const EscalationReasonSchema = z.enum(ESCALATION_REASONS);
 export type EscalationReason = z.infer<typeof EscalationReasonSchema>;
@@ -108,6 +123,22 @@ export const VerdictRequestSchema = z.object({
   filesChanged: z.number().int().nonnegative(),
   /** True when the diff was truncated: absence claims must soften to UNKNOWN. */
   truncated: z.boolean(),
+  /**
+   * When set, test names have been generalised before crossing into the cloud.
+   *
+   * Test names are the single strongest piece of evidence available — "refresh
+   * token rotation › should rotate token on each request" settles a claim that
+   * no count can. They are also the one place a source identifier can reach the
+   * cloud, because a describe string like "should expire after
+   * SESSION_DURATION" names a real constant.
+   *
+   * Default is to send them: they describe *behaviour*, which is what the juror
+   * reasons about, and they carry far less implementation detail than the diff
+   * they came from. Organisations that treat any identifier as sensitive can
+   * turn on strict redaction, and the juror is told the names were generalised
+   * so it does not read a redacted name as a literal one.
+   */
+  testNamesRedacted: z.boolean().default(false),
 });
 
 export type VerdictRequest = z.infer<typeof VerdictRequestSchema>;

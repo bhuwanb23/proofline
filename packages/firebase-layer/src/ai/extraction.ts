@@ -17,7 +17,14 @@ import {
   getGenerativeModel,
 } from "firebase/ai";
 import type { FirebaseApp } from "firebase/app";
+import {
+  isZeroConfidence,
+  normalizeClaims,
+  normalizeConfidence,
+  recoverClaimsArray,
+} from "./normalize";
 import { buildExtractionPromptFromInput, getExtractionSystemInstruction } from "./prompts";
+import { AI_CALL_DEADLINE_MS, DEVICE_INIT_DEADLINE_MS, withDeadline, withRetry } from "./retry";
 import { type NoteKind, extractionResponseSchema } from "./schemas";
 
 /**
@@ -51,6 +58,8 @@ export interface ExtractionResult {
   escalationReason: EscalationReason | null;
   /** Abstraction confidence fell below the Remote Config threshold. */
   lowConfidence: boolean;
+  /** Response repairs applied (Phase 2.1.4). Empty on a clean response. */
+  repairs: string[];
 }
 
 export type ModelInitPhase = "checking" | "downloading" | "loading" | "ready" | "unavailable";
@@ -154,11 +163,12 @@ function buildModel(ai: AI, deps: ExtractionDeps, schema: ObjectSchema): Generat
  */
 export async function initializeExtractionDevice(
   deps: ExtractionDeps,
-  onProgress?: (progress: ModelInitProgress) => void
-): Promise<{ available: boolean; reason: string | null }> {
+  onProgress?: (progress: ModelInitProgress) => void,
+  options: { timeoutMs?: number } = {}
+): Promise<{ available: boolean; reason: string | null; timedOut: boolean; progress: number }> {
   if (deviceReady) {
     onProgress?.({ phase: "ready", progress: 1, message: "Ready" });
-    return { available: true, reason: null };
+    return { available: true, reason: null, timedOut: false, progress: 1 };
   }
 
   if (deviceUnavailableReason) {
@@ -167,7 +177,20 @@ export async function initializeExtractionDevice(
       progress: 0,
       message: `On-device model unavailable: ${deviceUnavailableReason}`,
     });
-    return { available: false, reason: deviceUnavailableReason };
+    return { available: false, reason: deviceUnavailableReason, timedOut: false, progress: 0 };
+  }
+
+  /*
+   * Double-initialization guard (category E).
+   *
+   * Two clicks in quick succession would otherwise start two concurrent
+   * `initializeDeviceModel` calls. Chrome tolerates it and takes twice as long;
+   * the UI shows two interleaved progress streams. Cheaper to coalesce: the
+   * second caller awaits the first caller's promise.
+   */
+  if (inFlightInit) {
+    onProgress?.({ phase: "checking", progress: 0, message: "Waiting for the on-device model…" });
+    return inFlightInit;
   }
 
   onProgress?.({
@@ -176,13 +199,46 @@ export async function initializeExtractionDevice(
     message: "Checking for Gemini Nano…",
   });
 
+  inFlightInit = runDeviceInit(deps, onProgress, options.timeoutMs ?? DEVICE_INIT_DEADLINE_MS);
+  try {
+    const result = await inFlightInit;
+    return result;
+  } finally {
+    inFlightInit = null;
+  }
+}
+
+let inFlightInit: ReturnType<typeof runDeviceInit> | null = null;
+
+/**
+ * The initialization itself, with the Phase 2 fixes:
+ *
+ *   - **A deadline.** Phase 1 awaited `initializeDeviceModel` with no timeout.
+ *     A stalled download produced exactly the "loading spinner that never
+ *     resolves" the success condition forbids. 15s is the spec's number.
+ *   - **Timeout is not unavailability.** When the deadline hits, the download
+ *     keeps going in the background, so the next run may be local. The result
+ *     distinguishes the two (`timedOut`) so the UI can say "try again later"
+ *     rather than "this browser can't do it".
+ *   - **Downloading is a distinct state.** Progress between 0 and 1 is evidence
+ *     of a download, not a failure. It is surfaced as `phase: "downloading"` so
+ *     the badge and the drawer tell the truth.
+ */
+async function runDeviceInit(
+  deps: ExtractionDeps,
+  onProgress: ((progress: ModelInitProgress) => void) | undefined,
+  timeoutMs: number
+): Promise<{ available: boolean; reason: string | null; timedOut: boolean; progress: number }> {
   let lastBucket: ModelInitPhase | null = null;
+  let sawProgress = false;
 
   try {
     const model = getExtractionModel(deps);
 
-    await model.initializeDeviceModel((value: number) => {
+    const initPromise = model.initializeDeviceModel((value: number) => {
       const clamped = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+      if (clamped > 0 && clamped < 1) sawProgress = true;
+
       const phase: ModelInitPhase =
         clamped >= 0.999 ? "ready" : clamped > 0 ? "downloading" : "loading";
 
@@ -198,15 +254,41 @@ export async function initializeExtractionDevice(
         message:
           clamped >= 0.999
             ? "Ready"
-            : clamped > 0.3
+            : clamped > 0
               ? `Loading Gemini Nano: ${Math.round(clamped * 100)}%`
               : "Preparing on-device model…",
       });
     });
 
+    const timedOut = await Promise.race([
+      initPromise.then(() => false),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(true), timeoutMs)),
+    ]);
+
+    if (timedOut) {
+      /*
+       * Do NOT mark the device permanently unavailable: the download is still
+       * running. Record a soft reason so a later call can retry, and report
+       * TIMED_OUT rather than UNAVAILABLE.
+       */
+      onProgress?.({
+        phase: "unavailable",
+        progress: 0,
+        message: "On-device model is still downloading — this run uses the cloud",
+      });
+      return {
+        available: false,
+        reason: sawProgress
+          ? "the on-device model is still downloading"
+          : "on-device initialization timed out",
+        timedOut: true,
+        progress: 0,
+      };
+    }
+
     deviceReady = true;
     onProgress?.({ phase: "ready", progress: 1, message: "Ready" });
-    return { available: true, reason: null };
+    return { available: true, reason: null, timedOut: false, progress: 1 };
   } catch (err) {
     // The realistic causes: Chrome older than 139, the model flag disabled,
     // hardware unsupported, or the download refused because this was not
@@ -219,7 +301,7 @@ export async function initializeExtractionDevice(
       progress: 0,
       message: "On-device model unavailable — using cloud",
     });
-    return { available: false, reason };
+    return { available: false, reason, timedOut: false, progress: 0 };
   }
 }
 
@@ -238,6 +320,7 @@ export function __resetExtractionModelForTests(): void {
   extractionModel = null;
   deviceReady = false;
   deviceUnavailableReason = null;
+  inFlightInit = null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -269,47 +352,113 @@ export async function extractClaims(
 ): Promise<ExtractionResult> {
   const model = getExtractionModel(deps);
   const prompt = buildExtractionPromptFromInput(input);
+  const repairs: string[] = [];
 
-  let response: Awaited<ReturnType<GenerativeModel["generateContent"]>>;
-  try {
-    response = await model.generateContent(prompt);
-  } catch (err) {
+  /* --- call with transient retry and a per-attempt deadline --------- */
+  const call = await withRetry(
+    async () => {
+      const response = await withDeadline(
+        model.generateContent(prompt),
+        AI_CALL_DEADLINE_MS,
+        "Claim extraction"
+      );
+
+      /*
+       * Read the tier from the RESPONSE, never from the requested mode.
+       * PREFER_ON_DEVICE silently falls back, so `mode` describes an intention
+       * and `inferenceSource` describes what happened. Labelling a cloud run
+       * "On-Device" would be a factual lie in the one place the submission's
+       * integrity claim lives.
+       */
+      const rawSource = (response.response as { inferenceSource?: string }).inferenceSource;
+      const sourceParse = InferenceSourceSchema.safeParse(rawSource);
+
+      let text: string;
+      try {
+        text = response.response.text();
+      } catch (err) {
+        throw new ExtractionError("The extraction model returned no text", "sdk", err);
+      }
+
+      return { text, source: sourceParse.success ? sourceParse.data : ("in_cloud" as const) };
+    },
+    // Two attempts only. Extraction is the slowest step and the user is watching
+    // a progress bar; three retries turns a 4-second failure into a 20-second
+    // one. The cloud fallback exists precisely so we do not need many retries.
+    { maxAttempts: 2, baseDelayMs: 700 }
+  );
+
+  if (!call.value) {
+    const err = call.error;
+    if (err instanceof ExtractionError) throw err;
     throw new ExtractionError("Could not reach the extraction model", "sdk", err);
   }
 
-  /*
-   * Read the tier from the RESPONSE, never from the requested mode.
-   * PREFER_ON_DEVICE silently falls back, so `mode` describes an intention and
-   * `inferenceSource` describes what happened. Labelling a cloud run
-   * "On-Device" would be a factual lie in the one place the submission's
-   * integrity claim lives.
-   */
-  const rawSource = (response.response as { inferenceSource?: string }).inferenceSource;
-  const sourceParse = InferenceSourceSchema.safeParse(rawSource);
+  const { text, source } = call.value;
 
-  let text: string;
-  try {
-    text = response.response.text();
-  } catch (err) {
-    throw new ExtractionError("The extraction model returned no text", "sdk", err);
+  /* --- parse ------------------------------------------------------ */
+  let parsed: unknown = tryJson(text);
+  if (parsed === null) {
+    throw new ExtractionError("The extraction model returned malformed JSON", "json", text);
   }
 
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(stripCodeFence(text));
-  } catch (err) {
-    throw new ExtractionError("The extraction model returned malformed JSON", "json", err);
+  /* --- Failure 2 (2.1.4): wrong key, right data -------------------- */
+  const recovery = recoverClaimsArray(parsed);
+  if (recovery.recoveredFrom) {
+    repairs.push(`claims_key_recovered:${recovery.recoveredFrom}`);
+    parsed = { ...(parsed as Record<string, unknown>), claims: recovery.claims };
   }
 
-  /*
-   * Even with responseSchema set, the model occasionally emits a shape that
-   * differs by one field. Zod is the arbiter, not the SDK — the SDK's schema
-   * is a request to the model, not a validation of its reply.
-   */
+  /* --- Failure 2b: repair the claim objects themselves ------------- */
+  const rawClaims = (parsed as Record<string, unknown>).claims;
+  if (Array.isArray(rawClaims)) {
+    const normalized = normalizeClaims(rawClaims);
+    repairs.push(...normalized.repairs);
+    if (normalized.claims.length === 0) {
+      // Failure 3 in the spec: no claims is not a crash, it is an answer. It
+      // throws here because the CALLER decides what to show, and ""no claims""
+      // deserves its own screen rather than a banner over an empty list.
+      throw new ExtractionError("No verifiable claims were found", "empty");
+    }
+    parsed = { ...(parsed as Record<string, unknown>), claims: normalized.claims };
+  }
+
+  /* --- Failure 4: zero abstraction confidence --------------------- */
+  const record = parsed as Record<string, unknown>;
+  let escalationReason: EscalationReason | null = null;
+  if (isZeroConfidence(record.abstractionConfidence)) {
+    repairs.push("zero_abstraction_confidence");
+    /*
+     * Confidence exactly 0 from the on-device model.
+     *
+     * The claims it produced are kept — throwing them away to re-ask in the
+     * cloud would double the latency to replace a response that parsed fine.
+     * What is recorded is WHY: this is the signal that the on-device prompt
+     * needs work, and it is only distinguishable from `low_confidence` if the
+     * two are recorded as different strings.
+     */
+    escalationReason = input.truncated ? "diff_too_large" : "zero_confidence";
+  } else if (input.truncated) {
+    escalationReason = "diff_too_large";
+  } else if (source === "in_cloud") {
+    /*
+     * The model is always requested with `PREFER_ON_DEVICE` (see
+     * `getExtractionModel`), so a response that reports `in_cloud` is the
+     * model saying "I could not run on the device". That is a different fact
+     * from `diff_too_large`: the input fits, the hardware does not. Reading it
+     * off the response rather than off the requested mode keeps the badge and
+     * this log honest by the same mechanism.
+     */
+    escalationReason = "nano_unavailable";
+  }
+  const conf = normalizeConfidence(record.abstractionConfidence);
+
+  /* --- validate --------------------------------------------------- */
   const validated = ExtractionResponseSchema.safeParse({
-    ...(parsed as Record<string, unknown>),
-    evidenceSummary: "",
-    inferenceSource: sourceParse.success ? sourceParse.data : "in_cloud",
+    ...record,
+    evidenceSummary: typeof record.evidenceSummary === "string" ? record.evidenceSummary : "",
+    abstractionConfidence: conf.confidence,
+    inferenceSource: source,
   });
 
   if (!validated.success) {
@@ -323,7 +472,6 @@ export async function extractClaims(
   }
 
   const data = validated.data;
-
   const lowConfidence = data.abstractionConfidence < deps.escalationThreshold;
 
   return {
@@ -335,11 +483,36 @@ export async function extractClaims(
     // Fall back to a value derived from the response, but record honestly: if
     // the SDK did not say, the safest assumption is cloud (over-reporting
     // cloud is embarrassing; over-reporting on-device is dishonest).
-    inferenceSource: sourceParse.success ? sourceParse.data : "in_cloud",
+    inferenceSource: source,
     truncated: input.truncated,
-    escalationReason: input.escalationReason,
+    /*
+     * What the response actually showed, falling back to what the caller
+     * declared.
+     *
+     * The two can disagree, and the response wins: a caller may escalate
+     * because it *predicted* the diff was too large, while the model reports it
+     * ran on-device anyway. Recording the prediction over the observation would
+     * make the escalation log describe intentions instead of behaviour.
+     *
+     * The ordering also matters for a subtler reason: `zero_confidence` and
+     * `diff_too_large` are both computed above and are the more specific facts,
+     * so they are already set before this fallback is considered.
+     */
+    escalationReason: escalationReason ?? input.escalationReason,
     lowConfidence,
+    repairs,
   };
+}
+
+/** JSON.parse returning null instead of throwing. */
+function tryJson(text: string): unknown {
+  const cleaned = stripCodeFence(text);
+  if (!cleaned) return null;
+  try {
+    return JSON.parse(cleaned) as unknown;
+  } catch {
+    return null;
+  }
 }
 
 /**

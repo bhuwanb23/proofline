@@ -14,7 +14,9 @@ import {
 } from "firebase/ai";
 import type { FirebaseApp } from "firebase/app";
 import { type GuardedVerdict, fallbackVerdict, guardVerdict } from "./guard";
+import { normalizeConfidence, normalizeReasoning, normalizeVerdict } from "./normalize";
 import { JUDGEMENT_SYSTEM_INSTRUCTION, buildVerdictPrompt } from "./prompts";
+import { AI_CALL_DEADLINE_MS, withDeadline, withRetry } from "./retry";
 import { verdictResponseSchema } from "./schemas";
 
 /**
@@ -63,14 +65,30 @@ export interface ClassificationOutcome {
   verdict: GuardedVerdict;
   inferenceSource: InferenceSourceValue;
   durationMs: number;
+  /** How many model calls this claim took, including the first. */
+  attempts: number;
+  /** Non-empty when the response needed repair (Phase 2.1.4). */
+  repairs: string[];
+  /** True when every attempt failed — the caller counts these. */
+  lost: boolean;
 }
 
 /**
  * Classifies one claim.
  *
- * Never throws. A single failed claim must not take down the other four —
- * the caller writes whatever comes back and the UI renders a spinner only for
- * claims still in flight, so one lost call degrades to one UNKNOWN badge.
+ * Never throws. Never returns SUPPORTED on a failure. Retries transient errors
+ * with jittered backoff, repairs structural-but-wrong responses, and falls back
+ * to a deterministic UNKNOWN that the UI renders as a normal (if disappointing)
+ * verdict rather than an error state.
+ *
+ * The recovery ladder, in order:
+ *   1. transient network/5xx/429  → retry with backoff (isTransientError)
+ *   2. non-JSON response          → one immediate re-ask (the fix is cheap and
+ *                                   the failure is stochastic, not systematic)
+ *   3. JSON but wrong verdict     → normalizeVerdict (2.1.4 failure 5)
+ *   4. JSON but empty reasoning   → normalizeReasoning (failure 6)
+ *   5. confidence out of range    → normalizeConfidence (failure 4)
+ *   6. still nothing              → fallbackVerdict → UNKNOWN
  */
 export async function classifyClaim(
   request: VerdictRequest,
@@ -78,46 +96,172 @@ export async function classifyClaim(
   deps: ClassificationDeps
 ): Promise<ClassificationOutcome> {
   const started = performance.now();
+  const repairs: string[] = [];
 
-  try {
-    const model = getJurorModel(deps);
-    const prompt = buildVerdictPrompt(request);
-    const response = await model.generateContent(prompt);
+  const model = getJurorModel(deps);
+  const prompt = buildVerdictPrompt(request);
+
+  let lastSource: InferenceSourceValue = "in_cloud";
+  let jsonRetried = false;
+
+  const attempt = async (
+    currentPrompt: string
+  ): Promise<{ text: string; source: InferenceSourceValue }> => {
+    const response = await withDeadline(
+      model.generateContent(currentPrompt),
+      AI_CALL_DEADLINE_MS,
+      "Claim classification"
+    );
 
     const rawSource = (response.response as { inferenceSource?: string }).inferenceSource;
-    const inferenceSource: InferenceSourceValue =
-      rawSource === "on_device" ? "on_device" : "in_cloud";
+    lastSource = rawSource === "on_device" ? "on_device" : "in_cloud";
 
-    const text = response.response.text();
-    const parsed: unknown = JSON.parse(stripFence(text));
-    const validated = VerdictResponseSchema.safeParse(parsed);
+    return { text: response.response.text(), source: lastSource };
+  };
 
-    if (!validated.success) {
-      return {
-        verdict: fallbackVerdict(
-          `The model returned an unexpected shape: ${validated.error.issues
-            .map((issue) => issue.path.join("."))
-            .join(", ")}`
-        ),
-        inferenceSource,
-        durationMs: performance.now() - started,
-      };
+  try {
+    let text: string | null = null;
+
+    /* --- attempt 1: plain, with transient retry --------------------- */
+    const first = await withRetry(() => attempt(prompt), {
+      maxAttempts: 2,
+      baseDelayMs: 500,
+    });
+
+    if (first.value) {
+      text = first.value.text;
+    } else {
+      throw first.error;
     }
 
-    return {
-      verdict: guardVerdict(validated.data, atoms, {
-        truncated: request.truncated,
-        testCountsKnown: request.testCounts.total !== null,
-      }),
-      inferenceSource,
-      durationMs: performance.now() - started,
+    /* --- parse + repair --------------------------------------------- */
+    let parsed = tryParseJson(text);
+
+    if (parsed === null) {
+      /*
+       * Failure 1: not JSON at all. Ask once more with an explicit instruction
+       * rather than replaying the identical prompt — the model already showed it
+       * will not follow `responseMimeType` on this input, so repeating it is the
+       * definition of hoping for a different result. `jsonRetried` bounds this
+       * to a single extra call.
+       */
+      if (!jsonRetried) {
+        jsonRetried = true;
+        repairs.push("retried_for_json");
+        const stricter = `${prompt}\n\nIMPORTANT: Reply with a single JSON object and nothing else. No prose, no markdown fence.`;
+        const second = await withRetry(() => attempt(stricter), { maxAttempts: 1 });
+        if (second.value) parsed = tryParseJson(second.value.text);
+      }
+      if (parsed === null) {
+        return finish(
+          fallbackVerdict("The model did not return JSON", repairs),
+          lastSource,
+          started,
+          2,
+          repairs,
+          true
+        );
+      }
+    }
+
+    /* --- normalise each field --------------------------------------- */
+    const record = (typeof parsed === "object" && parsed !== null ? parsed : {}) as Record<
+      string,
+      unknown
+    >;
+
+    // Accept the reasoning under the aliases models actually use.
+    const reasoningRaw = record.reasoning ?? record.explanation ?? record.justification ?? "";
+    const { reasoning, wasEmpty } = normalizeReasoning(reasoningRaw);
+    if (wasEmpty) repairs.push("empty_reasoning");
+
+    const verdictNorm = normalizeVerdict(record.verdict);
+    if (verdictNorm.adjusted) {
+      repairs.push(`verdict_normalized:${verdictNorm.original ?? "null"}`);
+    }
+
+    const confidenceNorm = normalizeConfidence(record.confidence);
+    if (confidenceNorm.adjusted) repairs.push("confidence_normalized");
+
+    const citedRaw = Array.isArray(record.citedAtomIds) ? record.citedAtomIds : [];
+    const citedAtomIds = citedRaw.filter((id): id is string => typeof id === "string");
+
+    const candidate = {
+      verdict: verdictNorm.verdict,
+      reasoning,
+      citedAtomIds,
+      confidence: confidenceNorm.confidence,
     };
+
+    // Zod is still the final arbiter — the normalisers are a repair path, not a
+    // replacement for the contract.
+    const validated = VerdictResponseSchema.safeParse(candidate);
+    if (!validated.success) {
+      repairs.push("schema_rejected_after_normalization");
+      return finish(
+        fallbackVerdict(
+          `The model returned an unexpected shape: ${validated.error.issues
+            .map((issue) => issue.path.join("."))
+            .join(", ")}`,
+          repairs
+        ),
+        lastSource,
+        started,
+        2,
+        repairs,
+        true
+      );
+    }
+
+    const guarded = guardVerdict(validated.data, atoms, {
+      truncated: request.truncated,
+      testCountsKnown: request.testCounts.total !== null,
+    });
+
+    if (guarded.rejectedCitations.length > 0) repairs.push("citations_rejected");
+    if (guarded.adjustmentReason) repairs.push("verdict_softened");
+
+    return finish(guarded, lastSource, started, 1, repairs, false);
   } catch (err) {
-    return {
-      verdict: fallbackVerdict(err instanceof Error ? err.message : "unknown failure"),
-      inferenceSource: "in_cloud",
-      durationMs: performance.now() - started,
-    };
+    // Every retry exhausted, or a permanent error. Still never throws: one lost
+    // claim becomes one UNKNOWN badge, not a dead run.
+    return finish(
+      fallbackVerdict(err instanceof Error ? err.message : "unknown failure", repairs),
+      lastSource,
+      started,
+      2,
+      repairs,
+      true
+    );
+  }
+}
+
+function finish(
+  verdict: GuardedVerdict,
+  inferenceSource: InferenceSourceValue,
+  startedAt: number,
+  attempts: number,
+  repairs: string[],
+  lost: boolean
+): ClassificationOutcome {
+  return {
+    verdict,
+    inferenceSource,
+    durationMs: performance.now() - startedAt,
+    attempts,
+    repairs,
+    lost,
+  };
+}
+
+/** JSON.parse that survives a markdown fence and returns null instead of throwing. */
+export function tryParseJson(text: string): unknown {
+  const cleaned = stripFence(text);
+  if (!cleaned) return null;
+  try {
+    return JSON.parse(cleaned) as unknown;
+  } catch {
+    return null;
   }
 }
 
@@ -141,34 +285,35 @@ export async function classifyAllClaims(
   atoms: EvidenceAtom[],
   deps: ClassificationDeps,
   onResult: (index: number, outcome: ClassificationOutcome) => Promise<void> | void
-): Promise<{ succeeded: number; failed: number }> {
+): Promise<{ succeeded: number; failed: number; lost: number }> {
   let succeeded = 0;
   let failed = 0;
+  let lost = 0;
 
   await Promise.all(
     requests.map(async (request, index) => {
       const outcome = await classifyClaim(request, atoms, deps);
-      if (
-        outcome.verdict.adjustmentReason &&
-        outcome.verdict.citedAtomIds.length === 0 &&
-        outcome.verdict.verdict === "UNKNOWN" &&
-        outcome.verdict.confidence === 0
-      ) {
-        failed += 1;
-      } else {
-        succeeded += 1;
-      }
 
-      // A failing write must not reject this promise and cancel the others.
+      /*
+       * `outcome.lost` is the module's own verdict on whether this claim got an
+       * answer. An earlier version inferred failure from a compound predicate
+       * over the guard's output (no citations AND UNKNOWN AND confidence 0),
+       * which mis-counted a legitimately evidence-free UNKNOWN as a failure and
+       * would have made the run-complete function fire on a lost claim.
+       */
+      if (outcome.lost) lost += 1;
+      else succeeded += 1;
+
       try {
         await onResult(index, outcome);
       } catch (err) {
+        failed += 1;
         console.error(`[proofline] Failed to persist verdict for claim ${index}`, err);
       }
     })
   );
 
-  return { succeeded, failed };
+  return { succeeded, failed, lost };
 }
 
 export function __resetJurorModelForTests(): void {
@@ -202,6 +347,8 @@ export interface BuildVerdictRequestsInput {
     total: number | null;
   };
   truncated: boolean;
+  /** Generalise identifiers inside test names before they reach the cloud. */
+  redactTestNames?: boolean;
 }
 
 /**
@@ -224,9 +371,13 @@ export function buildVerdictRequests(input: BuildVerdictRequestsInput): VerdictR
     // Always give the juror at least one statement. An empty array is rejected
     // by VerdictRequestSchema, and "no evidence at all" is itself evidence for
     // UNSUPPORTED.
+    const redact = input.redactTestNames ?? false;
     const statements =
       relevant.length > 0
-        ? relevant.map((atom) => `[${atom.id}] ${atom.statement}`)
+        ? relevant.map((atom) => {
+            const statement = redact ? redactIdentifierNames(atom.statement) : atom.statement;
+            return `[${atom.id}] ${statement}`;
+          })
         : ["No evidence was extracted from the provided diff or test output."];
 
     return {
@@ -237,8 +388,22 @@ export function buildVerdictRequests(input: BuildVerdictRequestsInput): VerdictR
       testCounts: input.testCounts,
       filesChanged: input.filesChanged,
       truncated: input.truncated,
+      testNamesRedacted: input.redactTestNames ?? false,
     };
   });
+}
+
+/**
+ * Generalises SCREAMING_SNAKE identifiers inside a test name.
+ *
+ * `should expire after SESSION_DURATION` → `should expire after [constant]`.
+ *
+ * Deliberately conservative: it only touches upper-case identifier-shaped
+ * tokens. Rewriting ordinary words would degrade the evidence for no privacy
+ * gain, and the juror reasons about the prose, not the constant.
+ */
+export function redactIdentifierNames(text: string): string {
+  return text.replace(/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/g, "[constant]");
 }
 
 export type { Verdict };

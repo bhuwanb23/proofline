@@ -157,6 +157,9 @@ export function buildVerdictPrompt(req: VerdictRequest): string {
     req.truncated
       ? "Note: the diff was truncated. Absence cannot be proven. Use UNKNOWN rather than UNSUPPORTED or CONTRADICTED for any claim that depends on something being missing."
       : "",
+    req.testNamesRedacted
+      ? "Note: identifiers inside test names have been replaced with [constant] for privacy. Treat them as placeholders, not as literal text."
+      : "",
     "Return JSON matching the response schema.",
   ]
     .filter((part) => part.length > 0)
