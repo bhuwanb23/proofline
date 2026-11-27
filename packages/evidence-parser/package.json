@@ -1,0 +1,24 @@
+{
+  "name": "@proofline/evidence-parser",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Deterministic diff/test-output parser. TypeScript reference + Rust/WASM port. No network, no AI.",
+  "type": "module",
+  "main": "./src-ts/parse.ts",
+  "types": "./src-ts/parse.ts",
+  "exports": {
+    ".": "./src-ts/parse.ts"
+  },
+  "scripts": {
+    "build:wasm": "wasm-pack build --target web --out-dir pkg --release",
+    "build:wasm:dev": "wasm-pack build --target web --out-dir pkg --dev",
+    "test:rust": "cargo test",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vitest": "^5.1.2"
+  },
+  "files": ["pkg", "src-ts"]
+}

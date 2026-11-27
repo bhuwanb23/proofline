@@ -1,0 +1,63 @@
+rules_version = '2';
+
+// Proofline Firestore rules.
+//
+// Model: a handoff belongs to exactly one user. Everything below it is
+// readable/writable only by that owner. Two details matter more than the rest:
+//
+//  1. `create` on a handoff must assert ownerUid == caller, otherwise a user
+//     can write a document owned by someone else and then be locked out of
+//     their own data (or, worse, plant data in another user's account).
+//  2. Claim updates are field-restricted. The AI writes the verdict once; a
+//     human may correct the verdict fields and nothing else. Letting `update`
+//     run unrestricted would let a client rewrite `reasoning` or `citedAtomIds`
+//     and silently fabricate evidence — the exact failure this product exists
+//     to prevent.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function ownsHandoff(handoffId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/handoffs/$(handoffId))
+        && get(/databases/$(database)/documents/handoffs/$(handoffId)).data.ownerUid
+             == request.auth.uid;
+    }
+
+    match /handoffs/{handoffId} {
+      allow read: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasAll(['ownerUid', 'title', 'createdAt', 'status']);
+
+      allow update: if isSignedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == resource.data.ownerUid;
+
+      allow delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+
+      match /claims/{claimId} {
+        allow read: if ownsHandoff(handoffId);
+
+        allow create: if ownsHandoff(handoffId);
+
+        // A human override may touch verdict fields only. Everything the model
+        // produced (text, reasoning, citedAtomIds) stays immutable by rule.
+        allow update: if ownsHandoff(handoffId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['verdict', 'humanCorrected', 'updatedAt']);
+      }
+
+      match /exports/{exportId} {
+        allow read: if ownsHandoff(handoffId);
+        allow create: if ownsHandoff(handoffId);
+        allow update, delete: if false;
+      }
+    }
+  }
+}

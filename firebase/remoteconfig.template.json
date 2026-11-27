@@ -1,0 +1,63 @@
+{
+  "conditions": [
+    {
+      "name": "IsLocalDev",
+      "expression": "app.build == 'debug'",
+      "tagColor": "GREEN"
+    }
+  ],
+  "parameters": {
+    "claim_extraction_prompt_version": {
+      "defaultValue": {
+        "value": "v1.0"
+      },
+      "description": "Active prompt version. Bump to roll out a prompt fix without redeploying the app.",
+      "valueType": "STRING"
+    },
+    "cloud_escalation_min_confidence": {
+      "defaultValue": {
+        "value": "0.7"
+      },
+      "description": "Abstraction confidence below which a claim is escalated to the cloud juror regardless of local result.",
+      "valueType": "NUMBER"
+    },
+    "extraction_model_id": {
+      "defaultValue": {
+        "value": "gemini-3.5-flash-lite"
+      },
+      "description": "Cloud model used when PREFER_ON_DEVICE falls back. gemini-2.5-flash-lite shut down Oct 2026; this is its documented replacement.",
+      "valueType": "STRING"
+    },
+    "judgement_model_id": {
+      "defaultValue": {
+        "value": "gemini-3.8-flash"
+      },
+      "description": "Model used by ONLY_IN_CLOUD for verdict classification. Stronger than the lite extraction model; gemini-2.5-flash is shut down as of Oct 2026.",
+      "valueType": "STRING"
+    },
+    "max_diff_chars": {
+      "defaultValue": {
+        "value": "24000"
+      },
+      "description": "Character budget for the diff before on-device abstraction. Measured in characters because countTokens is unreliable in hybrid mode.",
+      "valueType": "NUMBER"
+    },
+    "strict_local_only": {
+      "defaultValue": {
+        "value": "false"
+      },
+      "description": "When true, the app runs ONLY_ON_DEVICE and refuses to run rather than send source to the cloud.",
+      "valueType": "BOOLEAN"
+    }
+  },
+  "parameterGroups": {},
+  "version": {
+    "versionNumber": "1",
+    "updateTime": "2026-11-27T00:00:00.000000Z",
+    "updateUser": {
+      "email": "setup@proofline.local"
+    },
+    "updateOrigin": "ADMIN_SDK_NODE",
+    "updateType": "INCREMENTAL_UPDATE"
+  }
+}

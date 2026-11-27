@@ -1,0 +1,28 @@
+[package]
+name = "proofline-evidence-parser"
+version = "0.1.0"
+edition = "2021"
+description = "Deterministic diff and test-output parser for Proofline. No network, no AI."
+license = "Apache-2.0"
+
+[lib]
+# cdylib → the .wasm binary loaded by the browser
+# rlib   → a normal Rust library so `cargo test` can run natively
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+js-sys = "0.3"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+# NOTE: `panic = "abort"` was removed from this profile.
+# It produces a slightly smaller .wasm, but it makes `cargo test` fail to
+# build the rlib with `panic = "abort"` (the test harness needs unwinding),
+# so the WASM size win costs you the entire native test suite — including the
+# parity tests that justify the crate's existence. Not worth it.
