@@ -2,6 +2,8 @@ import type {
   ClaimDoc,
   EscalationReason,
   InferenceSourceValue,
+  InputIssue,
+  NanoSnapshot,
   Verdict,
 } from "@proofline/shared-types";
 import { create } from "zustand";
@@ -48,6 +50,18 @@ interface HandoffState {
   modelInitProgress: number;
   modelInitMessage: string;
   nanoAvailable: boolean | null;
+  /** Phase 2.1.1 — the full device story, not just a boolean. */
+  nano: NanoSnapshot | null;
+
+  /* --- Phase 2 diagnostics surfaced in the evidence drawer -------- */
+  /** Advisory input notes from `validateInputs`. Never block a run. */
+  parseAdvisory: InputIssue[];
+  /** Which parser produced the evidence, and how long it took. */
+  parserEngine: {
+    engine: "wasm" | "typescript";
+    durationMs: number;
+    fallbackReason: string | null;
+  } | null;
 
   claims: ClaimDoc[];
   extractionSource: InferenceSourceValue | null;
@@ -64,6 +78,13 @@ interface HandoffState {
   failStep: (step: ProcessingStep, detail: string) => void;
   setModelProgress: (progress: number, message: string) => void;
   setNanoAvailable: (available: boolean) => void;
+  setNanoState: (nano: NanoSnapshot) => void;
+  setParseAdvisory: (advisory: InputIssue[]) => void;
+  setParserEngine: (engine: {
+    engine: "wasm" | "typescript";
+    durationMs: number;
+    fallbackReason: string | null;
+  }) => void;
   setExtraction: (params: {
     extractionSource: InferenceSourceValue;
     truncated: boolean;
@@ -83,6 +104,9 @@ const initial = {
   modelInitProgress: 0,
   modelInitMessage: "",
   nanoAvailable: null,
+  nano: null,
+  parseAdvisory: [] as InputIssue[],
+  parserEngine: null,
   claims: [] as ClaimDoc[],
   extractionSource: null,
   truncated: false,
@@ -131,6 +155,9 @@ export const useHandoffStore = create<HandoffState>((set) => ({
   setModelProgress: (modelInitProgress, modelInitMessage) =>
     set({ modelInitProgress, modelInitMessage }),
   setNanoAvailable: (nanoAvailable) => set({ nanoAvailable }),
+  setNanoState: (nano) => set({ nano }),
+  setParseAdvisory: (parseAdvisory) => set({ parseAdvisory }),
+  setParserEngine: (parserEngine) => set({ parserEngine }),
 
   setExtraction: ({ extractionSource, truncated, escalationReason, lowConfidence }) =>
     set({ extractionSource, truncated, escalationReason, lowConfidence }),

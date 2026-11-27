@@ -4,10 +4,13 @@
   "private": true,
   "description": "Deterministic diff/test-output parser. TypeScript reference + Rust/WASM port. No network, no AI.",
   "type": "module",
-  "main": "./src-ts/parse.ts",
-  "types": "./src-ts/parse.ts",
+  "main": "./src-ts/index.ts",
+  "types": "./src-ts/index.ts",
   "exports": {
-    ".": "./src-ts/parse.ts"
+    ".": "./src-ts/index.ts",
+    "./wasm": "./src-ts/wasm.ts",
+    "./sanitize": "./src-ts/sanitize.ts",
+    "./parse": "./src-ts/parse.ts"
   },
   "scripts": {
     "build:wasm": "wasm-pack build --target web --out-dir pkg --release",

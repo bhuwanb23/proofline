@@ -68,7 +68,7 @@ struct EvidenceResult {
 
 #[wasm_bindgen]
 pub fn version() -> String {
-    "1.0.0".to_string()
+    "1.1.0".to_string()
 }
 
 #[wasm_bindgen]
@@ -89,7 +89,21 @@ pub fn supported_formats() -> JsValue {
 #[wasm_bindgen]
 pub fn parse_evidence(diff_text: &str, test_output: &str) -> JsValue {
     let result = parse_evidence_impl(diff_text, test_output);
-    serde_wasm_bindgen::to_value(&result).unwrap_or(JsValue::NULL)
+
+    /*
+     * `serialize_missing_as_null` is REQUIRED, not cosmetic.
+     *
+     * By default serde-wasm-bindgen turns `Option::None` into `undefined`. The
+     * TypeScript reference — which `EvidenceResultSchema` describes and every
+     * downstream consumer reads — uses `null`. `{skipped: undefined}` and
+     * `{skipped: null}` look identical in the console and differ under
+     * `toEqual`, zod's `.nullable()`, and `JSON.stringify`. The WASM parity gate
+     * caught this on its first real run; the ad-hoc script that preceded it did
+     * not, because it only compared six scalar fields and never touched
+     * `skipped`.
+     */
+    let serializer = serde_wasm_bindgen::Serializer::new().serialize_missing_as_null(true);
+    result.serialize(&serializer).unwrap_or(JsValue::NULL)
 }
 
 fn parse_evidence_impl(diff_text: &str, test_output: &str) -> EvidenceResult {
@@ -118,12 +132,65 @@ fn parse_evidence_impl(diff_text: &str, test_output: &str) -> EvidenceResult {
 fn parse_diff(raw: &str) -> (DiffStats, Vec<String>) {
     let mut errors = Vec::new();
 
-    if raw.trim().is_empty() {
+    // Phase 2.1.3: sanitise BEFORE detection, or ANSI-coloured diffs and
+    // CI-prefixed output parse as empty.
+    let (clean, had_ansi, _prefixes) = sanitize(raw);
+    let text = clean.as_str();
+
+    if text.trim().is_empty() {
         errors.push("empty_diff".to_string());
         return (DiffStats::default(), errors);
     }
+    if had_ansi {
+        errors.push("ansi_escapes_stripped".to_string());
+    }
 
-    let mut lines: Vec<&str> = raw.split('\n').collect();
+    if looks_like_github_pr(text) {
+        let (files, insertions, deletions) = match github_pr_summary(text) {
+            Some(v) => v,
+            None => (0, 0, 0),
+        };
+        let mut paths: Vec<String> = Vec::new();
+        for line in text.lines() {
+            let candidate = line.trim();
+            if candidate.is_empty() || candidate.len() >= 200 {
+                continue;
+            }
+            if looks_like_source_path(candidate) {
+                push_unique(&mut paths, candidate.to_string());
+            }
+        }
+        let modules = modules_of(&paths);
+        errors.push("github_pr_format_detected".to_string());
+        return (
+            DiffStats {
+                files_changed: files.max(paths.len()),
+                insertions,
+                deletions,
+                file_paths: paths,
+                modules_touched: modules,
+            },
+            errors,
+        );
+    }
+
+    if looks_like_context_diff(text) {
+        let paths = context_diff_paths(text);
+        let modules = modules_of(&paths);
+        errors.push("context_diff_format_unsupported".to_string());
+        return (
+            DiffStats {
+                files_changed: paths.len(),
+                insertions: 0,
+                deletions: 0,
+                file_paths: paths,
+                modules_touched: modules,
+            },
+            errors,
+        );
+    }
+
+    let mut lines: Vec<&str> = text.split('\n').collect();
     if lines.len() > MAX_DIFF_LINES {
         lines.truncate(MAX_DIFF_LINES);
         errors.push("diff_truncated_by_parser".to_string());
@@ -135,6 +202,8 @@ fn parse_diff(raw: &str) -> (DiffStats, Vec<String>) {
     let mut saw_header = false;
     let mut in_hunk = false;
     let mut pending_rename_from: Option<String> = None;
+    let mut binary_files = 0usize;
+    let mut submodules = 0usize;
 
     for line in &lines {
         if line.starts_with("diff --git ") {
@@ -180,6 +249,13 @@ fn parse_diff(raw: &str) -> (DiffStats, Vec<String>) {
         }
 
         if line.starts_with("Binary files ") || line.starts_with("GIT binary patch") {
+            binary_files += 1;
+            continue;
+        }
+
+        if line.starts_with("+Subproject commit ") || line.starts_with("-Subproject commit ") {
+            submodules += 1;
+            in_hunk = false;
             continue;
         }
 
@@ -203,8 +279,17 @@ fn parse_diff(raw: &str) -> (DiffStats, Vec<String>) {
     }
 
     if !saw_header {
-        errors.push("unsupported_diff_format".to_string());
+        errors.push("not_a_diff_format".to_string());
         return (DiffStats::default(), errors);
+    }
+
+    if binary_files > 0 && insertions == 0 && deletions == 0 {
+        errors.push("binary_files_only".to_string());
+    }
+    if submodules > 0 {
+        // Two pointer lines (- and +) describe ONE changed submodule.
+        let count = (submodules + 1) / 2;
+        errors.push(format!("submodule_changes:{}", count));
     }
 
     let mut modules: Vec<String> = file_paths
@@ -276,19 +361,387 @@ fn module_of(path: &str) -> Option<String> {
 /* Test output                                                        */
 /* ------------------------------------------------------------------ */
 
+
+/* ================================================================== */
+/* Phase 2.1.3 — sanitisation (parity with src-ts/sanitize.ts)        */
+/* ================================================================== */
+
+/// Strips ANSI escape sequences and normalises line endings.
+///
+/// Hand-rolled rather than a `regex` dependency: adding regex to a WASM crate
+/// costs ~200 kB of binary for four escape patterns, and the state machine is
+/// forty lines. The parser must stay small enough to load instantly.
+fn strip_ansi(raw: &str) -> (String, bool) {
+    let mut out = String::with_capacity(raw.len());
+    let mut had_ansi = false;
+    let mut chars = raw.chars().peekable();
+
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            had_ansi = true;
+            match chars.peek() {
+                // CSI: ESC [ ... final byte in @..~
+                Some('[') => {
+                    chars.next();
+                    for next in chars.by_ref() {
+                        if ('@'..='~').contains(&next) {
+                            break;
+                        }
+                    }
+                }
+                // OSC: ESC ] ... BEL or ESC \
+                Some(']') => {
+                    chars.next();
+                    let mut prev = '\0';
+                    for next in chars.by_ref() {
+                        if next == '\u{7}' || (prev == '\u{1b}' && next == '\\') {
+                            break;
+                        }
+                        prev = next;
+                    }
+                }
+                // Single-character escape.
+                Some(_) => {
+                    chars.next();
+                }
+                None => {}
+            }
+            continue;
+        }
+        out.push(c);
+    }
+
+    (out, had_ansi)
+}
+
+/// Normalises CRLF/CR to LF and drops a leading BOM.
+fn normalise_newlines(text: &str) -> String {
+    let without_bom = text.strip_prefix('\u{feff}').unwrap_or(text);
+    without_bom.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+/// Removes CI log prefixes that break every anchored regex.
+///
+/// Covers GitHub Actions (`2026-11-20T14:22:01.123Z `), CircleCI
+/// (`2026-11-20 14:22:01 | `) and bracketed timestamps. Returns the cleaned
+/// text and how many lines were changed.
+fn strip_ci_prefixes(text: &str) -> (String, usize) {
+    let mut stripped = 0usize;
+    let mut out = String::with_capacity(text.len());
+
+    for (index, line) in text.split('\n').enumerate() {
+        let cleaned = strip_one_prefix(line);
+        if cleaned != line {
+            stripped += 1;
+        }
+        if index > 0 {
+            out.push('\n');
+        }
+        out.push_str(cleaned);
+    }
+
+    (out, stripped)
+}
+
+fn strip_one_prefix(line: &str) -> &str {
+    // `YYYY-MM-DDTHH:MM:SS(.fff)?Z ` or `YYYY-MM-DD HH:MM:SS | `
+    let bytes = line.as_bytes();
+    let looks_like_date = bytes.len() > 20
+        && bytes.get(4) == Some(&b'-')
+        && bytes.get(7) == Some(&b'-')
+        && matches!(bytes.get(10), Some(&b'T') | Some(&b' '));
+
+    if looks_like_date {
+        if let Some(sep) = line.find(['|', '⟩', '>']) {
+            // Only treat it as a prefix if the timestamp is short enough to be
+            // a timestamp; otherwise we would eat a test name containing a pipe.
+            if sep < 40 {
+                return line[sep + 1..].trim_start();
+            }
+        }
+        if let Some(space) = line.find(' ') {
+            // `2026-11-20T14:22:01.123Z ` with nothing after the separator.
+            let head = &line[..space];
+            if head.ends_with('Z') {
+                return line[space + 1..].trim_start();
+            }
+        }
+    }
+
+    // `[12:34:56] `
+    if bytes.len() > 10 && bytes[0] == b'[' && bytes.get(9) == Some(&b']') {
+        let inner = &line[1..9];
+        if inner.chars().filter(|c| *c == ':').count() == 2
+            && inner.chars().all(|c| c.is_ascii_digit() || c == ':')
+        {
+            return line[10..].trim_start();
+        }
+    }
+
+    // GitHub Actions group markers.
+    for marker in [
+        "##[group]",
+        "##[endgroup]",
+        "##[debug]",
+        "##[warning]",
+        "##[error]",
+        "##[notice]",
+    ] {
+        if let Some(rest) = line.strip_prefix(marker) {
+            return rest.trim_start();
+        }
+    }
+
+    line
+}
+
+/// Shared pre-processing for both parsers.
+fn sanitize(raw: &str) -> (String, bool, usize) {
+    let normalised = normalise_newlines(raw);
+    let (without_ansi, had_ansi) = strip_ansi(&normalised);
+    let (without_prefixes, prefixes) = strip_ci_prefixes(&without_ansi);
+    (without_prefixes, had_ansi, prefixes)
+}
+
+/// True when the text is a GitHub PR page rather than a raw diff.
+fn looks_like_github_pr(text: &str) -> bool {
+    if text.lines().any(|l| l.starts_with("diff --git ")) {
+        return false;
+    }
+    let lower = text.to_lowercase();
+    (lower.contains("changed file") || lower.contains("additions"))
+        && lower.contains("addition")
+        && lower.contains("deletion")
+        && text.lines().any(|l| l.starts_with("@@ "))
+}
+
+/// True when the text is a context (`diff -c`) patch.
+fn looks_like_context_diff(text: &str) -> bool {
+    if text.lines().any(|l| l.starts_with("diff --git ")) {
+        return false;
+    }
+    let has_stars_header = text
+        .lines()
+        .any(|l| l.starts_with("*** ") && l.len() > 4);
+    let has_separator = text.lines().any(|l| l.starts_with("***************"));
+    has_stars_header && has_separator
+}
+
+/// Extracts the totals GitHub prints above its PR diff.
+fn github_pr_summary(text: &str) -> Option<(usize, usize, usize)> {
+    // "Showing 3 changed files with 47 additions and 12 deletions."
+    for line in text.lines() {
+        let lower = line.to_lowercase();
+        if !lower.contains("changed file") || !lower.contains("addition") {
+            continue;
+        }
+        let nums: Vec<usize> = lower
+            .split(|c: char| !c.is_ascii_digit())
+            .filter(|s| !s.is_empty())
+            .filter_map(|s| s.parse::<usize>().ok())
+            .collect();
+        if nums.len() >= 3 {
+            return Some((nums[0], nums[1], nums[2]));
+        }
+    }
+    None
+}
+
+
+/* ================================================================== */
+/* Phase 2 helpers — context diff paths, module roll-up, Maven, Gradle */
+/* ================================================================== */
+
+/// Collects `*** path` headers from a context-format patch.
+fn context_diff_paths(text: &str) -> Vec<String> {
+    let mut paths: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let Some(rest) = line.strip_prefix("*** ") else {
+            continue;
+        };
+        let token = rest.split_whitespace().next().unwrap_or("");
+        // Line-range headers look like `*** 1,4 ****`; paths do not start with a digit.
+        if token.is_empty() || token.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        if let Some(path) = strip_prefix(token) {
+            push_unique(&mut paths, path);
+        }
+    }
+    paths
+}
+
+/// True when a line looks like a bare source file path (GitHub PR layout).
+fn looks_like_source_path(candidate: &str) -> bool {
+    const EXTENSIONS: [&str; 30] = [
+        ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".rs", ".java", ".kt", ".rb",
+        ".php", ".cs", ".cpp", ".c", ".h", ".hpp", ".sql", ".md", ".json", ".yaml", ".yml", ".toml",
+        ".css", ".scss", ".html", ".vue", ".svelte", ".swift",
+    ];
+    if candidate.contains(' ') {
+        return false;
+    }
+    EXTENSIONS.iter().any(|ext| candidate.ends_with(ext))
+}
+
+fn modules_of(paths: &[String]) -> Vec<String> {
+    let mut modules: Vec<String> = paths.iter().filter_map(|p| module_of(p)).collect();
+    modules.sort();
+    modules.dedup();
+    modules
+}
+
+/// `Tests run: 4, Failures: 2, Errors: 0, Skipped: 0` (Maven Surefire).
+///
+/// The LAST occurrence wins: a multi-module build prints one summary per module
+/// followed by the reactor total, and taking the first under-reports.
+fn try_maven(text: &str) -> Option<TestStats> {
+    if !text.contains("Tests run:") {
+        return None;
+    }
+
+    let mut best: Option<(usize, usize, usize, usize)> = None;
+    for line in text.lines() {
+        let Some(idx) = line.find("Tests run: ") else {
+            continue;
+        };
+        let tail = &line[idx + "Tests run: ".len()..];
+        let nums = parse_ints(tail);
+        if nums.len() >= 4 {
+            best = Some((nums[0], nums[1], nums[2], nums[3]));
+        }
+    }
+
+    let (total, failures, errors_count, skipped) = best?;
+    let failed = failures + errors_count;
+
+    let mut failed_names: Vec<String> = Vec::new();
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("[ERROR] ") {
+            let name = rest.split_whitespace().next().unwrap_or("");
+            if !name.is_empty() {
+                push_unique(&mut failed_names, name.to_string());
+            }
+        }
+        if failed_names.len() >= MAX_FAILED_NAMES {
+            break;
+        }
+    }
+
+    Some(TestStats {
+        passed: Some(total.saturating_sub(failed + skipped)),
+        failed: Some(failed),
+        skipped: Some(skipped),
+        total: Some(total),
+        failed_test_names: failed_names,
+        format: "maven",
+    })
+}
+
+/// `4 tests completed, 2 failed, 1 skipped` (Gradle).
+///
+/// Absence of "failed" is a genuine zero — Gradle omits the clause on a clean run.
+fn try_gradle(text: &str) -> Option<TestStats> {
+    let mut found: Option<(usize, Option<usize>, Option<usize>)> = None;
+
+    for line in text.lines() {
+        let lower = line.to_lowercase();
+        let Some(pos) = lower.find(" test") else {
+            continue;
+        };
+        let head = lower[..pos].trim();
+        if !head.chars().all(|c| c.is_ascii_digit()) || head.is_empty() {
+            continue;
+        }
+        if !lower.contains("completed") {
+            continue;
+        }
+        let total: usize = head.parse().ok()?;
+        let failed = capture_num(&lower, "failed");
+        let skipped = capture_num(&lower, "skipped");
+        found = Some((total, failed, skipped));
+    }
+
+    let (total, failed, skipped) = found?;
+    let failed = failed.unwrap_or(0);
+
+    let mut failed_names: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if !trimmed.ends_with(" FAILED") {
+            continue;
+        }
+        let name = trimmed.trim_end_matches(" FAILED").trim().to_string();
+        if !name.is_empty() {
+            push_unique(&mut failed_names, name);
+        }
+        if failed_names.len() >= MAX_FAILED_NAMES {
+            break;
+        }
+    }
+
+    Some(TestStats {
+        passed: Some(total.saturating_sub(failed + skipped.unwrap_or(0))),
+        failed: Some(failed),
+        skipped,
+        total: Some(total),
+        failed_test_names: failed_names,
+        format: "gradle",
+    })
+}
+
+/// Every integer in a string, in order.
+fn parse_ints(text: &str) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    for c in text.chars() {
+        if c.is_ascii_digit() {
+            current.push(c);
+        } else if !current.is_empty() {
+            if let Ok(v) = current.parse::<usize>() {
+                out.push(v);
+            }
+            current.clear();
+        }
+    }
+    if !current.is_empty() {
+        if let Ok(v) = current.parse::<usize>() {
+            out.push(v);
+        }
+    }
+    out
+}
+
 fn parse_test_output(raw: &str) -> (TestStats, Vec<String>) {
     let mut errors = Vec::new();
-    let text = raw.trim();
+
+    // Phase 2.1.3: a coloured `\u{1b}[31mFAIL\u{1b}[0m` line does not match
+    // `starts_with("FAIL")`, so a fully failing suite parses as zero failures.
+    // Sanitising first is the highest-value change in this file.
+    let (clean, had_ansi, prefixes) = sanitize(raw);
+    let text = clean.trim();
 
     if text.is_empty() {
         errors.push("empty_test_output".to_string());
         return (TestStats::default(), errors);
+    }
+    if had_ansi {
+        errors.push("ansi_escapes_stripped".to_string());
+    }
+    if prefixes > 0 {
+        errors.push("ci_prefixes_stripped".to_string());
     }
 
     if let Some(stats) = try_jest(text) {
         return (stats, errors);
     }
     if let Some(stats) = try_pytest(text) {
+        return (stats, errors);
+    }
+    if let Some(stats) = try_maven(text) {
+        return (stats, errors);
+    }
+    if let Some(stats) = try_gradle(text) {
         return (stats, errors);
     }
     if let Some(stats) = try_junit(text) {
@@ -302,6 +755,33 @@ fn parse_test_output(raw: &str) -> (TestStats, Vec<String>) {
     }
     if let Some(stats) = try_mocha(text) {
         return (stats, errors);
+    }
+
+    // "All tests passed" with no counts is legitimate runner output, not a
+    // failure and not a zero: `passed: null, failed: 0`. That forces a
+    // "tests pass" claim to UNKNOWN rather than SUPPORTED, which is correct —
+    // the output asserts success without evidencing it.
+    let lower = text.to_lowercase();
+    let asserts_success = lower.contains("all tests pass")
+        || lower.contains("all test pass")
+        || lower.contains("tests passed")
+        || lower.contains("test passed")
+        || lower.contains("build successful")
+        || lower.contains("0 failures")
+        || lower.contains("0 failed");
+    if asserts_success {
+        errors.push("no_test_counts_in_output".to_string());
+        return (
+            TestStats {
+                passed: None,
+                failed: Some(0),
+                skipped: None,
+                total: None,
+                failed_test_names: Vec::new(),
+                format: "generic",
+            },
+            errors,
+        );
     }
 
     errors.push("generic_fallback_parser_used".to_string());
@@ -343,39 +823,41 @@ fn try_jest(text: &str) -> Option<TestStats> {
     })
 }
 
+/// Pytest summaries are order-independent and the first port was not.
+///
+/// Real output appears as both "3 passed, 1 failed in 0.52s" and
+/// "1 failed, 3 passed in 1.23s". A passed-anchored regex reads the second form
+/// as one failure and zero passes — a wrong answer that overstates failure.
+/// Locating the summary line by shape and then reading each label fixes both.
 fn try_pytest(text: &str) -> Option<TestStats> {
-    // "=== 3 passed, 1 failed, 1 warning in 0.52s ==="
-    let mut passed: Option<usize> = None;
-    let mut failed: Option<usize> = None;
-    let mut matched = false;
-
+    let mut summary: Option<&str> = None;
     for line in text.lines() {
-        if !line.contains(" in ") || !(line.contains("passed") || line.contains("failed")) {
+        if !has_seconds_suffix(line) {
             continue;
         }
-        if !(line.contains('s') && line.trim_end().ends_with('s')) {
+        if capture_num(line, "passed").is_none()
+            && capture_num(line, "failed").is_none()
+            && capture_num(line, "error").is_none()
+        {
             continue;
         }
-        if let Some(v) = capture_num(line, "passed") {
-            passed = Some(v);
-            matched = true;
-        }
-        if let Some(v) = capture_num(line, "failed") {
-            failed = Some(v);
-            matched = true;
-        }
-        if matched {
-            break;
-        }
+        summary = Some(line);
+        break;
     }
 
-    if !matched {
+    let line = summary?;
+
+    let passed = capture_num(line, "passed");
+    let failed = capture_num(line, "failed");
+    let errors_count = capture_num(line, "error");
+    let skipped = capture_num(line, "skipped");
+
+    if passed.is_none() && failed.is_none() && errors_count.is_none() {
         return None;
     }
 
     let p = passed.unwrap_or(0);
-    let f = failed.unwrap_or(0);
-    let skipped = capture_num(text, "skipped");
+    let f = failed.unwrap_or(0) + errors_count.unwrap_or(0);
 
     Some(TestStats {
         passed: Some(p),
@@ -436,10 +918,37 @@ fn try_vitest(text: &str) -> Option<TestStats> {
 }
 
 fn try_go(text: &str) -> Option<TestStats> {
-    let ok_lines = text.lines().filter(|l| l.starts_with("ok ")).count();
-    let fail_lines = text.lines().filter(|l| l.starts_with("FAIL ")).count();
+    // Go separates the verb from the package with a TAB, not a space:
+    // "FAIL\tgithub.com/x/auth\t0.015s". `starts_with("FAIL ")` silently
+    // counted zero failures on real `go test` output, which would have turned a
+    // contradicted claim into a supported one. The TS reference uses `\s+`.
+    let ok_lines = text
+        .lines()
+        .filter(|l| l.starts_with("ok ") || l.starts_with("ok\t"))
+        .count();
+    let fail_lines = text
+        .lines()
+        .filter(|l| l.starts_with("FAIL ") || l.starts_with("FAIL\t"))
+        .count();
     if ok_lines == 0 && fail_lines == 0 {
         return None;
+    }
+
+    // `--- FAIL: TestRefresh (0.00s)` → `TestRefresh`; the duration is not part
+    // of the name and including it made the evidence drawer look malformed.
+    let mut names: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let Some(idx) = line.find("--- FAIL: ") else {
+            continue;
+        };
+        let rest = &line[idx + "--- FAIL: ".len()..];
+        let name = rest.split_whitespace().next().unwrap_or("").to_string();
+        if !name.is_empty() {
+            push_unique(&mut names, name);
+        }
+        if names.len() >= MAX_FAILED_NAMES {
+            break;
+        }
     }
 
     Some(TestStats {
@@ -447,7 +956,7 @@ fn try_go(text: &str) -> Option<TestStats> {
         failed: Some(fail_lines),
         skipped: None,
         total: Some(ok_lines + fail_lines),
-        failed_test_names: collect_after(text, "--- FAIL: "),
+        failed_test_names: names,
         format: "go",
     })
 }
@@ -527,6 +1036,38 @@ fn line_starting_with<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
 }
 
 /// "1 failed, 3 passed, 4 total" + "passed" → Some(3)
+/// True when the text contains `in <number>s` anywhere (`in 0.52s`, `in 3.1s`).
+///
+/// Mirrors the TS reference's `/in\s+[\d.]+s/` — a substring test, not a line
+/// suffix test, so `=== 3 passed in 0.52s ===` matches.
+fn has_seconds_suffix(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i + 3 <= bytes.len() {
+        // look for "in"
+        if bytes[i] == b'i' && bytes[i + 1] == b'n' {
+            let mut j = i + 2;
+            // require at least one whitespace
+            if j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                // digits and dots
+                let start = j;
+                while j < bytes.len() && (bytes[j].is_ascii_digit() || bytes[j] == b'.') {
+                    j += 1;
+                }
+                let saw_digit = bytes[start..j].iter().any(|b| b.is_ascii_digit());
+                if saw_digit && j < bytes.len() && bytes[j] == b's' {
+                    return true;
+                }
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
 fn capture_num(text: &str, label: &str) -> Option<usize> {
     let idx = text.find(label)?;
     let before = &text[..idx];
@@ -631,7 +1172,7 @@ mod tests {
 
     #[test]
     fn version_is_pinned() {
-        assert_eq!(version(), "1.0.0");
+        assert_eq!(version(), "1.1.0");
     }
 
     #[test]

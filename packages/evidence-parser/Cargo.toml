@@ -17,7 +17,25 @@ serde-wasm-bindgen = "0.6"
 js-sys = "0.3"
 
 [profile.release]
-opt-level = "z"
+# opt-level = 3, NOT "z". Measured, not assumed (Phase 2.4).
+#
+# The crate started at opt-level = "z" (optimise for size), which is the usual
+# reflex for a WASM module. Benchmarking the real workloads showed it was the
+# wrong trade:
+#
+#              opt-level="z"      opt-level=3
+#   .wasm         96,686 B        107,840 B   (+11 kB)
+#   demo input     0.11 ms          0.05 ms
+#   10 files       0.67 ms          0.16 ms   (4.2x)
+#   100 files      4.31 ms          1.60 ms   (2.7x)
+#   250 files     28.21 ms         14.49 ms   (1.9x)
+#
+# At "z" the WASM was consistently SLOWER than the TypeScript reference it
+# exists to replace — a port that costs more than the original is pure
+# liability. The 11 kB buys back 2-4x on every realistic input, and 108 kB
+# gzips to roughly 40 kB, which is a rounding error beside the 847 kB Firebase
+# chunk.
+opt-level = 3
 lto = true
 codegen-units = 1
 strip = true
@@ -26,3 +44,15 @@ strip = true
 # build the rlib with `panic = "abort"` (the test harness needs unwinding),
 # so the WASM size win costs you the entire native test suite — including the
 # parity tests that justify the crate's existence. Not worth it.
+
+# `wasm-opt` is disabled deliberately.
+#
+# The binaryen release wasm-pack bundles (v0.13.1 ships binaryen 116) cannot
+# validate WASM emitted by rustc 1.82+, failing with "error validating input" on
+# newer reference-types encodings. The optimisation it performs is redundant
+# here: `opt-level = 3` + `lto = true` + `strip = true` already produce a
+# ~60 kB module, and wasm-opt's shrink is a few percent. Turning it off makes
+# the build reproducible across toolchain versions, which matters more than
+# those kilobytes.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

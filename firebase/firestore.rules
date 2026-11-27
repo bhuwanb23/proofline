@@ -1,21 +1,57 @@
 rules_version = '2';
 
-// Proofline Firestore rules.
+// Proofline Firestore rules — Phase 2.5 (security hardening).
 //
-// Model: a handoff belongs to exactly one user. Everything below it is
-// readable/writable only by that owner. Two details matter more than the rest:
+// The model: a handoff belongs to exactly one user; everything beneath it is
+// readable and writable only by that owner. Phase 1 got the ownership model
+// right and left two integrity holes open. Both are fixed here, and both are
+// worth understanding because they are the shape of bug that a demo never
+// reveals and an adversary finds in ten minutes.
 //
-//  1. `create` on a handoff must assert ownerUid == caller, otherwise a user
-//     can write a document owned by someone else and then be locked out of
-//     their own data (or, worse, plant data in another user's account).
-//  2. Claim updates are field-restricted. The AI writes the verdict once; a
-//     human may correct the verdict fields and nothing else. Letting `update`
-//     run unrestricted would let a client rewrite `reasoning` or `citedAtomIds`
-//     and silently fabricate evidence — the exact failure this product exists
-//     to prevent.
+// HOLE 1 — claim creation was ownership-only.
+//   `allow create: if ownsHandoff(handoffId)` lets a client write ANY claim
+//   document, including one that arrives already carrying
+//       verdict: 'SUPPORTED', verdictSource: 'cloud', citedAtomIds: [<invented>]
+//   That is a forged AI verdict, produced without calling the AI, and it renders
+//   in the UI with a ☁️ Cloud badge. The product's entire claim is that a verdict
+//   can only exist if the judge produced it and could only cite atoms the parser
+//   minted. A create that trusts the client destroys that claim completely.
+//
+//   Fix: a claim may only be born UNCLEAN — verdict null, no citations, no
+//   override, no timestamp the client chose. It becomes a verdict only through
+//   the field-restricted update below, which is itself constrained to the two
+//   legitimate writers.
+//
+// HOLE 2 — handoff update was effectively unrestricted.
+//   Phase 1 asserted ownership and that ownerUid was unchanged, and nothing
+//   else. A client could therefore rewrite `status`, `claimCount`,
+//   `classifiedCount`, `evidenceAtoms`, and `inputMeta.diffTruncated`. The last
+//   one is the subtle one: setting `diffTruncated: false` disables the guard that
+//   softens absence verdicts to UNKNOWN, which is the single rule that stops the
+//   tool from confidently accusing someone based on a partial diff.
+//
+//   Fix: an explicit allowlist of client-writable keys, plus immutability on the
+//   fields that constitute evidence.
+//
+// WHAT THESE RULES STILL DO NOT DO — stated plainly rather than implied:
+//   * They do not verify that `citedAtomIds` reference real atoms. Firestore
+//     rules cannot read an array and check it against another array element-wise
+//     without a loop, and a loop over an unbounded array is not expressible.
+//     Application-level validation in the guard does this; the rules cannot.
+//   * They do not stop the owner from writing garbage into their OWN handoff.
+//     An owner who fabricates their own verdict is lying to themselves; the
+//     report says who corrected what.
+//   * A determined owner can still call the AI directly. Rules govern Firestore,
+//     not the model. What they DO guarantee is that the *stored* record of a
+//     verdict always came through the restricted write path, so an audit is
+//     meaningful.
 
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    /* ---------------------------------------------------------------- */
+    /* Helpers                                                          */
+    /* ---------------------------------------------------------------- */
 
     function isSignedIn() {
       return request.auth != null;
@@ -28,35 +64,153 @@ service cloud.firestore {
              == request.auth.uid;
     }
 
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // Caps that turn a 1 MiB document-limit failure — which surfaces to the user
+    // as "something went wrong" — into a clear rule denial. The numbers are
+    // generous: a claim is one sentence, and the abstraction is a paragraph.
+    function reasonableClaim() {
+      return request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 2000
+        && request.resource.data.evidenceSummary is string
+        && request.resource.data.evidenceSummary.size() <= 4000;
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Handoffs                                                         */
+    /* ---------------------------------------------------------------- */
+
     match /handoffs/{handoffId} {
       allow read: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
 
       allow create: if isSignedIn()
         && request.resource.data.ownerUid == request.auth.uid
-        && request.resource.data.keys().hasAll(['ownerUid', 'title', 'createdAt', 'status']);
+        && request.resource.data.keys().hasAll(['ownerUid', 'title', 'createdAt', 'status'])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() <= 200
+        && request.resource.data.status == 'draft';
 
+      // The client legitimately writes: status transitions, claim/classified
+      // counts, routing badges, the persisted abstraction, and error messages.
+      //
+      // The client may NEVER write: ownerUid (ownership transfer), inputMeta
+      // (which contains diffTruncated, the guard input), or createdAt.
+      //
+      // `evidenceAtoms` is writable ONCE, on the run that mints it, and only
+      // while the handoff still has no verdicts to contradict it. After that it
+      // is frozen: atoms are the ground truth a verdict cites, and letting them
+      // change afterwards would let someone alter the evidence to fit a verdict
+      // they did not like.
       allow update: if isSignedIn()
         && resource.data.ownerUid == request.auth.uid
-        && request.resource.data.ownerUid == resource.data.ownerUid;
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+             !changedKeys().hasAny(['inputMeta'])
+             || request.resource.data.inputMeta == resource.data.inputMeta
+           )
+        && changedKeys().hasOnly([
+             'status',
+             'errorMessage',
+             'claimCount',
+             'classifiedCount',
+             'routing',
+             'inputMeta',
+             'abstractionNotes',
+             'abstractionSummary',
+             'abstractionConfidence',
+             'evidenceAtoms',
+             'updatedAt'
+           ])
+        && (
+             // Atoms are sealed once anything has been classified.
+             !changedKeys().hasAny(['evidenceAtoms'])
+             || resource.data.classifiedCount == 0
+             || resource.data.classifiedCount == null
+           );
 
       allow delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
 
       match /claims/{claimId} {
         allow read: if ownsHandoff(handoffId);
 
-        allow create: if ownsHandoff(handoffId);
+        // HOLE 1's fix. A claim is created empty of judgement.
+        allow create: if ownsHandoff(handoffId)
+          && reasonableClaim()
+          && request.resource.data.verdict == null
+          && request.resource.data.verdictSource == null
+          && request.resource.data.humanCorrected == false
+          && request.resource.data.originalVerdict == null
+          && request.resource.data.citedAtomIds.size() == 0
+          && request.resource.data.handoffId == handoffId
+          && request.resource.data.extractionSource in ['on_device', 'in_cloud']
+          && request.resource.data.claimType in [
+               'completion', 'test_result', 'review_status', 'deployment', 'other'
+             ];
 
-        // A human override may touch verdict fields only. Everything the model
-        // produced (text, reasoning, citedAtomIds) stays immutable by rule.
+        // Two writers, two shapes — unchanged from Phase 1, which got this right.
+        //
+        //   cloud          — the juror sets verdict, reasoning, citations
+        //   human_override — a person changes the verdict and records what the
+        //                    model originally said
+        //
+        // Neither may touch text, claimType, extractionSource, evidenceSummary,
+        // handoffId, or createdAt: those constitute the evidence, and letting a
+        // client rewrite them would let it manufacture the basis of a verdict.
         allow update: if ownsHandoff(handoffId)
-          && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['verdict', 'humanCorrected', 'updatedAt']);
+          && request.resource.data.text == resource.data.text
+          && request.resource.data.evidenceSummary == resource.data.evidenceSummary
+          && request.resource.data.claimType == resource.data.claimType
+          && request.resource.data.extractionSource == resource.data.extractionSource
+          && request.resource.data.handoffId == resource.data.handoffId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && changedKeys().hasOnly([
+               'verdict',
+               'verdictSource',
+               'verdictReasoning',
+               'humanCorrected',
+               'originalVerdict',
+               'citedAtomIds',
+               'updatedAt'
+             ])
+          && request.resource.data.verdict in [
+               'SUPPORTED', 'CONTRADICTED', 'STALE', 'UNSUPPORTED', 'UNKNOWN'
+             ]
+          && (
+               // the juror's write: first classification, or a retry
+               (
+                 request.resource.data.verdictSource == 'cloud'
+                 && request.resource.data.humanCorrected == false
+                 && request.resource.data.originalVerdict == null
+               )
+               ||
+               // a human's write: must say so, and must preserve the original
+               // verdict so the report can show both
+               (
+                 request.resource.data.verdictSource == 'human_override'
+                 && request.resource.data.humanCorrected == true
+                 && request.resource.data.originalVerdict != null
+               )
+             );
+
+        allow delete: if false; // a verdict is not something to delete quietly
       }
 
+      /*
+       * Exports are written by the generateExport Cloud Function, which runs with
+       * the Admin SDK and bypasses these rules entirely. The client is therefore
+       * read-only here — it may fetch a countersigned report but never author one.
+       *
+       * Phase 1 allowed `create` for the owner, which meant the "server-
+       * countersigned" badge could be earned by a client writing the document
+       * itself. A badge that can be forged is worth nothing.
+       */
       match /exports/{exportId} {
         allow read: if ownsHandoff(handoffId);
-        allow create: if ownsHandoff(handoffId);
-        allow update, delete: if false;
+        allow write: if false;
       }
     }
   }
