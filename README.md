@@ -1,0 +1,132 @@
+# Proofline
+
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Firebase AI Logic](https://img.shields.io/badge/Firebase-AI_Logic-orange)](https://firebase.google.com/products/ai-logic)
+[![Built for #BuildHybridAI](https://img.shields.io/badge/Built_for-%23BuildHybridAI_2026-red)](https://firebasehybridaihackathon.devpost.com)
+
+**Proofline fact-checks developer handoffs — PR descriptions, standup updates, handoff documents —
+by cross-referencing human-written claims against real code evidence.**
+
+On-device AI keeps proprietary code private.
+Deterministic parsing means AI never invents evidence.
+Cloud AI does the semantic judgment neither can do alone.
+
+---
+
+## The idea, precisely
+
+The model decides **where to look**. Deterministic code reports **what is there**.
+
+A handoff says *"auth is complete."* Most tools would ask a model *"is there a refresh-token
+handler?"* — and the model would answer, sometimes wrongly. Proofline inverts it: the on-device
+model reads the diff and proposes **literal search probes** (`refresh`, `rotate`, `/auth/refresh`).
+Deterministic code then executes those probes against every added line and reports a count:
+
+```
+0 of 1,204 added lines match /refresh/i, across 7 files
+```
+
+That is evidence an absence can be *proven* from — and it never left the browser to be produced.
+
+## Architecture
+
+```
+01 Ingest          browser        handoff · diff · test output — nothing leaves the tab
+02 Claim extraction on-device     Gemini Nano reads raw source · proposes evidence probes
+03 Evidence        deterministic  parses diff + tests · executes probes · mints atoms
+04 Judgement       cloud          verdict from atoms only — raw code never sent
+05 Guard           deterministic  rejects citations to evidence that does not exist
+```
+
+Raw source enters at stage 02 and never leaves the device. Only after it has been reduced to
+countable atoms does anything cross the network, at stage 04. **The privacy property is a
+consequence of the data flow, not a promise.**
+
+## Tech stack
+
+| Layer | Choice | Why |
+|---|---|---|
+| Frontend | React + TypeScript + Vite | Firebase SDK support; WASM import built in |
+| Core logic | `packages/*` — no Firebase, no DOM | Portable to Android/iOS later without a rewrite |
+| Evidence parser | Rust → WebAssembly | No network, no DOM, no model SDK linked in — the boundary enforces "AI never invents evidence" |
+| AI | Firebase AI Logic | `PREFER_ON_DEVICE` extraction · `ONLY_IN_CLOUD` judgement |
+| Backend | Firestore · Auth · App Check · Remote Config · Hosting | Client-side SDKs only; no Cloud Functions |
+| Tooling | pnpm workspaces · Biome · Vitest | Biome because it is one fast tool, not two slow ones |
+
+No Turborepo (a caching win of seconds at this package count), no Cloud Functions (needs a billing
+account; the product has no server-side requirement), no TanStack Query (Firestore is already a
+live subscription store with an offline cache).
+
+## Development setup
+
+```bash
+corepack enable
+pnpm install
+
+cp .env.example .env.local     # fill in your Firebase web app config
+pnpm dev                       # http://localhost:5173
+```
+
+Verify before writing any feature code:
+
+```bash
+pnpm lint          # Biome
+pnpm typecheck     # all packages
+pnpm build         # typecheck + vite production build
+```
+
+### On-device requirements
+
+On-device inference needs **Chrome Desktop 139+** with the built-in model available:
+
+1. `chrome://flags` → search **"Gemma 4 for Built-in AI"** → Enabled → restart Chrome
+2. DevTools console: `await LanguageModel.availability()` → `available` / `downloading` / `downloadable`
+3. If `downloadable`: `await LanguageModel.create()` and let it finish
+
+Firebase App Check needs **two** providers, and this is not optional:
+
+| Environment | Provider | Why |
+|---|---|---|
+| `localhost` | debug token (`VITE_APPCHECK_DEBUG_TOKEN`) | no attestation possible locally |
+| hosted demo | reCAPTCHA v3 (`VITE_APPCHECK_RECAPTCHA_SITE_KEY`) | a debug token is per-browser; judges' browsers would get 401 |
+
+`planAppCheck()` in `packages/firebase-layer` chooses the provider from the host at runtime.
+
+## Repository layout
+
+```
+apps/web/                  React shell — presentation only
+packages/shared-types/     vocabulary shared by every layer (zero dependencies)
+packages/firebase-layer/   the ONLY package allowed to import firebase/*
+packages/ui/               presentational components (badges, tokens)
+packages/evidence-parser/  Rust → WASM deterministic parser
+firebase/                  rules · indexes · remote config template
+docs/                      architecture, strategy, verified facts
+```
+
+## Status
+
+**Phase 1 — Steps 1–2 of 17 complete.** Foundation verified; shared types (Zod schemas with the
+privacy boundary enforced at the type level) and Firebase config + App Check + Auth are built and
+tested. 23 tests passing. No AI calls or evidence parsing yet — those are Steps 5–7.
+
+## Docs
+
+| File | What it is |
+|---|---|
+| `docs/00-verified-facts.md` | Contest rules, deadlines, SDK signatures — verified 2026-11-27 |
+| `docs/01-stack-review.md` | Why the stack is what it is; what was cut and why |
+| `docs/02-strategy.md` | What separates this submission; 3-day plan; risk register |
+| `docs/03-hybrid-routing.md` | The pipeline, all four inference modes, exact schemas |
+| `docs/04-master-plan.md` | Long-range product plan (phases 0–6) |
+| `docs/05-phase0-execution.md` | What Phase 0 actually built and verified |
+| `docs/06-phase0-runbook.md` | The five steps that need your machine |
+| `docs/07-phase1-spec.md` | Phase 1 plan as written: 17 steps, schemas, field specs |
+| `docs/08-phase1-execution.md` | What Steps 1–2 actually built, and every correction |
+| `docs/09-phase1-steps3-4.md` | Phase 1 Steps 3–4: Remote Config API traps, budget decision tree, four bugs found by tests |
+| `docs/10-phase1-steps6-7.md` | Phase 1 Steps 6–7: both AI stages, dead model IDs, the guards |
+| `docs/11-phase1-steps4-5-8-9-10.md` | Phase 1 Steps 4, 5, 8, 9, 10 — closes the Phase 1 build |
+
+## License
+
+Apache 2.0 — see [LICENSE](LICENSE).

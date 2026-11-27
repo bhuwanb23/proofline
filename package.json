@@ -1,0 +1,30 @@
+{
+  "name": "proofline",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Fact-check developer handoffs against real code evidence \u2014 private by architecture.",
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @proofline/web dev",
+    "build": "pnpm --filter @proofline/evidence-parser build:wasm && pnpm --filter @proofline/web build",
+    "build:wasm": "pnpm --filter @proofline/evidence-parser build:wasm",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write .",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test",
+    "emulators": "firebase emulators:start",
+    "deploy:hosting": "pnpm build && firebase deploy --only hosting",
+    "deploy:rules": "firebase deploy --only firestore:rules,firestore:indexes",
+    "deploy:rc": "firebase deploy --only remoteconfig",
+    "test:rust": "pnpm --filter @proofline/evidence-parser test:rust"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^1.9.4",
+    "typescript": "^5.7.2"
+  }
+}
