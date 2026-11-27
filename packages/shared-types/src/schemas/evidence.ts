@@ -57,6 +57,26 @@ export const DiffStatsSchema = z.object({
   filePaths: z.array(z.string()),
   /** Directory prefixes, e.g. "src/auth" from "src/auth/session.ts". */
   modulesTouched: z.array(z.string()),
+  /*
+   * Timestamps (Phase 2.2.4).
+   *
+   * All three are Unix SECONDS, nullable, and `null` means "the diff did not
+   * say" — never "now". That distinction is the whole point: staleness
+   * detection (2.2.5) compares the diff's own clock against the session's, and
+   * substituting the current time for a missing timestamp would make every
+   * undated diff look maximally fresh. A missing timestamp has to stay missing
+   * so the verdict engine knows to fall back to other signals instead of
+   * confidently concluding "this is current".
+   *
+   * `null` everywhere is the common case, not the exception: a plain
+   * `git diff` carries no dates at all.
+   */
+  /** Newest timestamp seen anywhere in the diff. The staleness signal. */
+  newestFileTimestamp: z.number().int().nullable().default(null),
+  /** Oldest timestamp seen. Only meaningful when more than one was found. */
+  oldestFileTimestamp: z.number().int().nullable().default(null),
+  /** Commit date from a `git log -p` header, when the input was that shape. */
+  latestCommitTimestamp: z.number().int().nullable().default(null),
 });
 
 export type DiffStats = z.infer<typeof DiffStatsSchema>;
@@ -94,6 +114,7 @@ export const TestStatsSchema = z.object({
     "go",
     "maven",
     "gradle",
+    "junit-xml",
     "github-actions",
     "generic",
     "none",

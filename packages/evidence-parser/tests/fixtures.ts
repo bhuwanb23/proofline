@@ -21,6 +21,7 @@ export interface Fixture {
       | "go"
       | "maven"
       | "gradle"
+      | "junit-xml"
       | "github-actions"
       | "generic"
       | "none";
@@ -128,11 +129,20 @@ export const FIXTURES: Fixture[] = [
       filesChanged: 0,
       insertions: 0,
       deletions: 0,
+      // Counts come from the attributes (the runner's summary), not from the
+      // single <testcase> child — see the counting rationale in junit.ts.
       passed: 3,
       failed: 1,
       total: 4,
-      format: "generic",
-      errors: ["empty_diff"],
+      format: "junit-xml",
+      /*
+       * `junit_xml_count_mismatch` is correct here and is worth keeping in the
+       * fixture: the suite declares `tests="4"` but serializes one `<testcase>`.
+       * Real exports do this (trimmed reports). The attributes win, so the
+       * counts stay 4/3/1, and the disagreement is recorded so a verdict built
+       * on these numbers can see that the document was inconsistent.
+       */
+      errors: ["empty_diff", "junit_xml_count_mismatch"],
     },
   },
   {
@@ -158,7 +168,7 @@ export const FIXTURES: Fixture[] = [
       failed: 0,
       total: 4,
       format: "jest-vitest",
-      errors: [],
+      errors: ["no_timestamp_in_diff"],
     },
   },
   {
@@ -191,7 +201,7 @@ export const FIXTURES: Fixture[] = [
       failed: 0,
       total: 2,
       format: "jest-vitest",
-      errors: [],
+      errors: ["no_timestamp_in_diff"],
     },
   },
   {
@@ -210,7 +220,7 @@ export const FIXTURES: Fixture[] = [
       failed: 0,
       total: 1,
       format: "jest-vitest",
-      errors: ["binary_files_only"],
+      errors: ["binary_files_only", "no_timestamp_in_diff"],
     },
   },
   {
@@ -233,7 +243,7 @@ export const FIXTURES: Fixture[] = [
       failed: 0,
       total: 1,
       format: "jest-vitest",
-      errors: [],
+      errors: ["no_timestamp_in_diff"],
     },
   },
   {
@@ -256,7 +266,7 @@ export const FIXTURES: Fixture[] = [
       failed: 0,
       total: 1,
       format: "jest-vitest",
-      errors: [],
+      errors: ["no_timestamp_in_diff"],
     },
   },
   {
@@ -276,7 +286,7 @@ export const FIXTURES: Fixture[] = [
       failed: 0,
       total: 1,
       format: "jest-vitest",
-      errors: [],
+      errors: ["no_timestamp_in_diff"],
     },
   },
   {
@@ -329,7 +339,7 @@ export const FIXTURES: Fixture[] = [
       failed: 0,
       total: 1,
       format: "jest-vitest",
-      errors: [],
+      errors: ["no_timestamp_in_diff"],
     },
   },
   {
@@ -350,7 +360,7 @@ export const FIXTURES: Fixture[] = [
       failed: 0,
       total: 0,
       format: "generic",
-      errors: ["generic_fallback_parser_used"],
+      errors: ["generic_fallback_parser_used", "no_timestamp_in_diff"],
     },
   },
 
@@ -408,7 +418,7 @@ export const FIXTURES: Fixture[] = [
       failed: 0,
       total: 1,
       format: "jest-vitest",
-      errors: ["github_pr_format_detected"],
+      errors: ["github_pr_format_detected", "no_timestamp_in_diff"],
     },
   },
   {
@@ -505,7 +515,223 @@ export const FIXTURES: Fixture[] = [
       failed: 0,
       total: 2,
       format: "jest-vitest",
-      errors: ["submodule_changes:1"],
+      errors: ["submodule_changes:1", "no_timestamp_in_diff"],
+    },
+  },
+
+  /* ------------------------------------------------------------------ */
+  /* Phase 2.2 — JUnit XML, CI wrappers, timestamps                     */
+  /* ------------------------------------------------------------------ */
+
+  {
+    // The exact case Phase 1 got wrong: two <testsuite> elements, only the
+    // first was read, so a 6-test run reported 3.
+    name: "junit xml: multi-module aggregates every suite",
+    diff: "",
+    test: [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<testsuites name="all" tests="6" failures="2" errors="0" skipped="1">',
+      '  <testsuite name="auth" tests="3" failures="1" errors="0" skipped="0">',
+      '    <testcase name="login" classname="auth.login"/>',
+      '    <testcase name="rotate" classname="auth.refresh"><failure message="x">expected new token</failure></testcase>',
+      '    <testcase name="expire" classname="auth.session"/>',
+      "  </testsuite>",
+      '  <testsuite name="billing" tests="3" failures="1" errors="0" skipped="1">',
+      '    <testcase name="charge" classname="billing.charge"/>',
+      '    <testcase name="refund" classname="billing.refund"><failure message="y">boom</failure></testcase>',
+      '    <testcase name="export" classname="billing.export"><skipped/></testcase>',
+      "  </testsuite>",
+      "</testsuites>",
+    ].join("\n"),
+    expected: {
+      filesChanged: 0,
+      insertions: 0,
+      deletions: 0,
+      // 6 total, 2 failed, 1 skipped -> 3 passed
+      passed: 3,
+      failed: 2,
+      total: 6,
+      format: "junit-xml",
+      errors: ["empty_diff"],
+    },
+  },
+  {
+    // CDATA in a failure body must not leak into name extraction.
+    name: "junit xml: cdata in failure message",
+    diff: "",
+    test: [
+      '<testsuite name="t" tests="2" failures="1" errors="0">',
+      '  <testcase name="parses" classname="a.b"/>',
+      '  <testcase name="breaks" classname="a.c"><failure><![CDATA[AssertionError: <expected> != <actual>]]></failure></testcase>',
+      "</testsuite>",
+    ].join("\n"),
+    expected: {
+      filesChanged: 0,
+      insertions: 0,
+      deletions: 0,
+      passed: 1,
+      failed: 1,
+      total: 2,
+      format: "junit-xml",
+      errors: ["empty_diff"],
+    },
+  },
+  {
+    // errors counts as failed: a runtime error is not a pass.
+    name: "junit xml: errors counted as failures",
+    diff: "",
+    test: '<testsuite tests="3" failures="0" errors="2"><testcase name="a"/></testsuite>',
+    expected: {
+      filesChanged: 0,
+      insertions: 0,
+      deletions: 0,
+      passed: 1,
+      failed: 2,
+      total: 3,
+      format: "junit-xml",
+      errors: ["empty_diff", "junit_xml_count_mismatch"],
+    },
+  },
+  {
+    // Truncated paste: no closing tags. Must salvage, not throw, and must say so.
+    name: "junit xml: malformed input salvages counts",
+    diff: "",
+    test: '<testsuites tests="5" failures="1" errors="0"><testsuite name="a" tests="5" failures="1"',
+    expected: {
+      filesChanged: 0,
+      insertions: 0,
+      deletions: 0,
+      passed: 4,
+      failed: 1,
+      total: 5,
+      format: "junit-xml",
+      errors: ["empty_diff", "junit_xml_malformed"],
+    },
+  },
+  {
+    // GitHub Actions summary markdown table, no runner log.
+    name: "github actions summary table",
+    diff: "",
+    test: [
+      "## Test Results",
+      "",
+      "| Test | Status | Duration |",
+      "|------|--------|----------|",
+      "| auth login | ✅ | 234ms |",
+      "| auth refresh | ❌ | 456ms |",
+      "| session timeout | ❌ | 5001ms |",
+      "| auth validation | ✅ | 112ms |",
+      "",
+      "**2 passed, 2 failed**",
+    ].join("\n"),
+    expected: {
+      filesChanged: 0,
+      insertions: 0,
+      deletions: 0,
+      passed: 2,
+      failed: 2,
+      total: 4,
+      format: "github-actions",
+      errors: ["empty_diff", "github_actions_wrapper_stripped", "github_summary_table_used"],
+    },
+  },
+  {
+    // GitHub Actions wrapping real Jest output: strip the markers, let Jest win.
+    name: "github actions wrapping jest",
+    diff: "",
+    test: [
+      "##[group]Run npm test",
+      "##[command]npm test",
+      "FAIL src/auth/refresh.test.ts",
+      "PASS src/auth/login.test.ts",
+      "Tests: 2 failed, 2 passed, 4 total",
+      "##[endgroup]",
+      "##[error]Process completed with exit code 1",
+    ].join("\n"),
+    expected: {
+      filesChanged: 0,
+      insertions: 0,
+      deletions: 0,
+      passed: 2,
+      failed: 2,
+      total: 4,
+      format: "jest-vitest",
+      errors: ["empty_diff", "ci_prefixes_stripped", "github_actions_wrapper_stripped"],
+    },
+  },
+  {
+    // The CI exit code is the only failure evidence when the runner summary
+    // was swallowed — it must raise a zero to one, never invent more.
+    name: "ci exit code raises a silent zero",
+    diff: "",
+    test: [
+      "##[group]Run npm test",
+      "PASS src/a.test.ts",
+      "PASS src/b.test.ts",
+      "Tests: 2 passed, 2 total",
+      "##[endgroup]",
+      "##[error]Process completed with exit code 1",
+    ].join("\n"),
+    expected: {
+      filesChanged: 0,
+      insertions: 0,
+      deletions: 0,
+      passed: 2,
+      failed: 1,
+      total: 2,
+      format: "jest-vitest",
+      errors: [
+        "empty_diff",
+        "ci_prefixes_stripped",
+        "github_actions_wrapper_stripped",
+        "ci_exit_code_implied_failure",
+      ],
+    },
+  },
+  {
+    // CircleCI prefixes every line with an ISO timestamp and a bar.
+    name: "circleci prefixed jest output",
+    diff: "",
+    test: [
+      "====>> Run Tests",
+      "2026-11-27T14:32:00.123Z | FAIL src/auth/refresh.test.ts",
+      "2026-11-27T14:32:00.456Z | PASS src/auth/login.test.ts",
+      "2026-11-27T14:32:01.234Z | Tests: 1 failed, 1 passed, 2 total",
+      "2026-11-27T14:32:01.345Z | Exited with code exit status 1",
+    ].join("\n"),
+    expected: {
+      filesChanged: 0,
+      insertions: 0,
+      deletions: 0,
+      passed: 1,
+      failed: 1,
+      total: 2,
+      format: "jest-vitest",
+      errors: ["empty_diff", "ci_prefixes_stripped", "circleci_wrapper_stripped"],
+    },
+  },
+  {
+    // `+++ b/file<TAB>timestamp` — the timestamp source that matters for
+    // staleness. 2026-11-27T09:15:00Z == 1795770900.
+    name: "diff with file timestamps",
+    diff: [
+      "diff --git a/src/auth/login.ts b/src/auth/login.ts",
+      "--- a/src/auth/login.ts\t2026-11-25 14:32:00.000000000 +0000",
+      "+++ b/src/auth/login.ts\t2026-11-27 09:15:00.000000000 +0000",
+      "@@ -1 +1,2 @@",
+      "+const a = 1;",
+    ].join("\n"),
+    test: "",
+    expected: {
+      filesChanged: 1,
+      insertions: 1,
+      deletions: 0,
+      passed: null,
+      failed: null,
+      total: null,
+      format: "none",
+      // No `no_timestamp_in_diff`: both sides were dated.
+      errors: ["empty_test_output"],
     },
   },
 ];

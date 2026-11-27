@@ -163,3 +163,89 @@ describe("classifyThrown", () => {
     expect(classifyThrown(null)).toBe("unknown_error");
   });
 });
+
+describe("App Check failure modes are distinguished (Phase 2.1.6)", () => {
+  /*
+   * The four modes have incompatible recoveries, so classification has to keep
+   * them apart. The general `appcheck` pattern sits LAST in the ladder; these
+   * tests pin that ordering, because a reordering would silently route a
+   * deployment bug to "try disabling your VPN".
+   */
+  it("classifies a misconfigured site key as a deployment error", () => {
+    for (const message of [
+      "FirebaseError: App Check: invalid-app-id (appCheck/invalid-app-id).",
+      "appCheck/app-not-registered",
+      "App Check: recaptcha-not-configured",
+      "Firebase App Check is not registered for this app",
+    ]) {
+      expect(classifyThrown(new Error(message))).toBe("infra_appcheck_misconfigured");
+    }
+  });
+
+  it("classifies an unrecoverable token exchange as refreshable", () => {
+    // `token-error` usually means a stale token the SDK has not rotated.
+    for (const message of [
+      "appCheck/token-error",
+      "app-check/fetch-status-error",
+      "App Check: could not refresh token",
+    ]) {
+      expect(classifyThrown(new Error(message))).toBe("infra_appcheck_refresh_failed");
+    }
+  });
+
+  it("classifies a low reCAPTCHA score as a user-actionable false positive", () => {
+    // The only App Check outcome where the user has a remedy.
+    for (const message of [
+      "App Check: recaptcha score too low",
+      "appCheck: request blocked as suspicious",
+      "recaptcha denied",
+    ]) {
+      expect(classifyThrown(new Error(message))).toBe("infra_appcheck_bot_flagged");
+    }
+  });
+
+  it("falls back to the generic code for an unrecognised App Check error", () => {
+    expect(classifyThrown(new Error("appCheck/unknown-failure"))).toBe("infra_appcheck_rejected");
+  });
+
+  it("gives every App Check code a message and a recovery that fits it", () => {
+    // A deployment bug must not tell the user to try again: no retry fixes it.
+    const misconfigured = descriptorFor("infra_appcheck_misconfigured");
+    expect(misconfigured.recovery).not.toBe("retry_stage");
+    expect(messageFor("infra_appcheck_misconfigured").message).not.toMatch(/app.?check|recaptcha/i);
+
+    const bot = messageFor("infra_appcheck_bot_flagged");
+    // The only one where specific advice is honest.
+    expect(bot.detail).toMatch(/VPN|privacy/i);
+
+    // Transient: must be silent, not a banner over the user's work.
+    expect(descriptorFor("infra_appcheck_refresh_failed").surface).toBe("silent");
+  });
+});
+
+describe("offline codes (Phase 2.1.5)", () => {
+  it("separates 'blocked action' from 'losing data'", () => {
+    /*
+     * Two situations that pull opposite ways. The queue-full case is the only
+     * offline failure that loses work, so it must not read like the nudge shown
+     * for a blocked button.
+     */
+    const blocked = messageFor("infra_offline_blocked");
+    const queueFull = messageFor("infra_write_queue_full");
+
+    expect(blocked.message).toMatch(/offline/i);
+    expect(queueFull.message).not.toMatch(/^you're offline/i);
+    expect(queueFull.message).toMatch(/couldn't be saved/i);
+    // It must reassure, because a frightened user abandons the tab.
+    expect(queueFull.detail).toMatch(/nothing already saved is lost/i);
+  });
+
+  it("never makes an offline code fatal", () => {
+    // Connectivity loss is always survivable: Firestore queues, listeners serve
+    // from cache. A fatal classification would offer a dead end.
+    for (const code of ["infra_offline_blocked", "infra_write_queue_full"] as const) {
+      expect(descriptorFor(code).severity).not.toBe("fatal");
+      expect(descriptorFor(code).recovery).toBe("wait_and_retry");
+    }
+  });
+});

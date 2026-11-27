@@ -90,6 +90,13 @@ export const ERROR_CODES = [
   "infra_function_failed",
   "infra_appcheck_rejected",
   "infra_config_unavailable",
+  /* Offline behaviour (2.1.5) */
+  "infra_offline_blocked",
+  "infra_write_queue_full",
+  /* App Check failure modes (2.1.6) */
+  "infra_appcheck_misconfigured",
+  "infra_appcheck_refresh_failed",
+  "infra_appcheck_bot_flagged",
 
   /* --- D. wasm ------------------------------------------------------ */
   "wasm_load_failed",
@@ -464,6 +471,83 @@ const CATALOGUE: Record<ErrorCode, Entry & { message: string; detail?: string }>
     message: "Remote configuration unavailable — using built-in defaults.",
   },
 
+  /*
+   * Offline behaviour (2.1.5).
+   *
+   * Two distinct situations that pull in opposite directions. `blocked` is an
+   * action the user just attempted and that physically cannot work without a
+   * network — starting a verification, exporting. `write_queue_full` is the
+   * opposite: something the user already did is now at risk, which is a much
+   * more serious message and must not be phrased as a nudge to try again.
+   */
+  infra_offline_blocked: {
+    category: "infrastructure",
+    severity: "recoverable",
+    surface: "banner",
+    field: null,
+    recovery: "wait_and_retry",
+    message: "You're offline. This needs a connection — it will work as soon as you're back.",
+    detail: "Anything you've already verified is still here, and you can keep reviewing it.",
+  },
+  infra_write_queue_full: {
+    category: "infrastructure",
+    severity: "recoverable",
+    surface: "banner",
+    field: null,
+    recovery: "wait_and_retry",
+    message: "Some changes couldn't be saved. Check your connection and try again.",
+    detail:
+      "This happens when a lot of edits pile up while offline. Nothing already saved is lost.",
+  },
+
+  /*
+   * App Check failure modes (2.1.6).
+   *
+   * Deliberately three codes and not one, because the three have incompatible
+   * recovery paths and different audiences:
+   *
+   *   misconfigured  → our bug, deployed wrong. The user can do NOTHING. Telling
+   *                    them to "try refreshing" would be a lie that costs them
+   *                    time. It surfaces as a generic unavailable message and
+   *                    goes to the log with detail, because the fix is ours.
+   *   refresh_failed → transient; a forced refresh plus one retry genuinely
+   *                    recovers it. The user should not even see this one.
+   *   bot_flagged    → a false positive on a real human. This is the only one
+   *                    where the user has an action that helps (disable the VPN),
+   *                    so it is the only one that gets specific advice.
+   *
+   * Collapsing these into `infra_appcheck_rejected` would produce exactly the
+   * Phase 2 failure mode the spec forbids: a defined message, a recovery that
+   * does not apply, and a log event that cannot tell the three apart.
+   */
+  infra_appcheck_misconfigured: {
+    category: "infrastructure",
+    severity: "fatal",
+    surface: "banner",
+    field: null,
+    recovery: "contact_support",
+    message: "Service temporarily unavailable. Please refresh and try again.",
+    detail: "If this keeps happening, the app's security check is misconfigured on our side.",
+  },
+  infra_appcheck_refresh_failed: {
+    category: "infrastructure",
+    severity: "degraded",
+    surface: "silent",
+    field: null,
+    recovery: "retry_stage",
+    message: "Re-checking your browser security token — one moment.",
+  },
+  infra_appcheck_bot_flagged: {
+    category: "infrastructure",
+    severity: "fatal",
+    surface: "banner",
+    field: null,
+    recovery: "contact_support",
+    message: "We couldn't verify your browser.",
+    detail:
+      "If you're using a VPN, a privacy extension, or an unusual browser, try disabling it temporarily and reload.",
+  },
+
   /* --- D. wasm ------------------------------------------------------ */
   wasm_load_failed: {
     category: "wasm",
@@ -627,6 +711,58 @@ export function classifyThrown(err: unknown): ErrorCode {
    * auth problem sends the user to sign in again — which cannot possibly help
    * and makes a working app look broken.
    */
+  /*
+   * App Check, in priority order (2.1.6).
+   *
+   * The order is load-bearing. A misconfiguration produces messages that ALSO
+   * mention recaptcha and tokens, so the general pattern below would swallow
+   * the specific case and send the user to "try a normal window" for a bug that
+   * no browser can work around.
+   *
+   * `app-check/invalid-app-id`, `app-check/app-not-registered`,
+   * `app-check/invalid-provider` and `app-check/recaptcha-not-configured`
+   * cannot be caused by anything the user did. They are deployment errors.
+   */
+  if (
+    /app.?check\/(?:invalid-app-id|app-not-registered|invalid-provider|recaptcha[-_]not[-_]configured|no-config)/i.test(
+      message
+    ) ||
+    /*
+     * The code is not always namespaced under `appCheck/`. The SDK frequently
+     * formats it as `App Check: recaptcha-not-configured (...)` — the phrase, a
+     * colon, then the bare code — which the first pattern above does not match
+     * because it requires a literal `appCheck/` prefix. Matching the bare codes
+     * anywhere after the words "App Check" covers both layouts without the
+     * pattern being loose enough to fire on an unrelated message.
+     */
+    /app.?check[^.]{0,40}(?:invalid-app-id|app-not-registered|invalid-provider|recaptcha[-_]not[-_]configured|no-config)/i.test(
+      message
+    ) ||
+    /Firebase App Check is not registered|site key (?:is )?(?:invalid|missing)/i.test(message)
+  ) {
+    return "infra_appcheck_misconfigured";
+  }
+  /*
+   * A token that existed and could not be exchanged for a fresh one. Distinct
+   * from `rejected`: rejection means the score was low (a real signal about the
+   * client), refresh failure means the network or the attestation round-trip
+   * broke (no signal at all). Retrying recovers the second and never recovers
+   * the first.
+   */
+  if (
+    /app.?check\/(?:token-error|fetch-status-error|network-error)/i.test(message) ||
+    /app.?check.*(?:token (?:refresh|exchange)|could not (?:fetch|refresh))/i.test(message)
+  ) {
+    return "infra_appcheck_refresh_failed";
+  }
+  /*
+   * A recognised client that scored too low. This is the only App Check outcome
+   * where the user has a remedy, which is why it is the only one that gets
+   * advice rather than an apology.
+   */
+  if (/app.?check.*(?:too low|bot|suspicious|blocked)|recaptcha.*(?:score|denied)/i.test(message)) {
+    return "infra_appcheck_bot_flagged";
+  }
   if (/app.?check|appcheck|recaptcha/i.test(message)) return "infra_appcheck_rejected";
   if (/auth\/|id-token|requires-recent-login|user-token/i.test(message))
     return "infra_auth_required";

@@ -15,6 +15,7 @@ import { ClaimCard } from "../components/claims/ClaimCard";
 import { EvidenceDrawer } from "../components/claims/EvidenceDrawer";
 import { PrivacyIndicator, ProcessingStatus } from "../components/handoff/ProcessingStatus";
 import { AppShell } from "../components/layout/AppShell";
+import { useOfflineCapabilities } from "../store/connectivityStore";
 import { selectVerdictCounts, useHandoffStore } from "../store/handoffStore";
 import { useUiStore } from "../store/uiStore";
 
@@ -46,6 +47,8 @@ export function VerifyScreen() {
   const parserEngine = store.parserEngine;
   const nano = store.nano;
   const parseAdvisory = store.parseAdvisory;
+
+  const { canExport } = useOfflineCapabilities();
 
   const drawerOpen = useUiStore((s) => s.drawerOpen);
   const selectedClaimId = useUiStore((s) => s.selectedClaimId);
@@ -189,7 +192,14 @@ export function VerifyScreen() {
                 </p>
               </div>
 
-              {allClassified ? (
+              {/*
+                Export is HIDDEN, not disabled, while offline (Phase 2.1.5).
+                A disabled button implies "not yet"; this is "not until you
+                reconnect", and the banner above already says so. Showing a
+                permanently disabled control next to a working one invites
+                clicking it to find out why.
+              */}
+              {allClassified && canExport ? (
                 <button
                   type="button"
                   onClick={() => navigate(`/export/${handoffId}`)}

@@ -111,11 +111,11 @@ docs/                      architecture, strategy, verified facts
 abstracted evidence only, human override, and corrected Markdown export. Phase 2 added no features;
 it made the existing ones survive real input (see `docs/18`).
 
-**Verified:** 350 tests — 334 unit across five packages plus 16 end-to-end assertions against the
-exact demo inputs — lint and typecheck clean across six workspaces, production build
-63.72 kB app JS + 44.67 kB WASM + 6.43 kB CSS gzipped. The Rust parser is 1.3–4.2× faster than the
-TypeScript reference and byte-identical to it across 23 fixtures; the Firestore rules are verified
-adversarially, including by mutation testing.
+**Verified:** 433 tests — 405 unit across five packages, 16 end-to-end assertions against the exact
+demo inputs, and 12 Rust unit tests — lint and typecheck clean across six workspaces, production
+build 69.07 kB app JS + 60.25 kB WASM + 6.47 kB CSS gzipped. The Rust parser and the TypeScript
+reference agree exactly across 33 fixtures, checked by a parity gate that runs on every build; the
+Firestore rules are verified adversarially, including by mutation testing.
 
 **Not verified:** no page has been rendered, no AI call has executed, no Firebase project has been
 contacted, nothing has been deployed, and no video has been recorded. Those steps need a browser,
@@ -144,6 +144,7 @@ a real project, and Gemini Nano — see `docs/13`–`docs/15` for the runbooks t
 | `docs/15-step16-video-script.md` | Step 16: shot-by-shot script to 2:50, and the six things that void a submission |
 | `docs/16-step17-submission.md` | Step 17: paste-ready Devpost text, pre-existing-code disclosure, final checklist |
 | `docs/17-phase1-steps14-17.md` | What Steps 14–17 delivered, and what remains untestable here |
+| `docs/19-phase2-connectivity-parser.md` | Offline behaviour, App Check failure modes, and four new parser capabilities — including a size-budget miss and the five parity divergences it caught |
 | `docs/18-phase2-hardening.md` | Phase 2: the error taxonomy, nine diff formats, Nano's five failures, hardened Firestore rules with mutation testing, measured performance — and what is still not guaranteed |
 | `scripts/rust-env.sh` | Rust toolchain environment; source before `build:wasm` |
 

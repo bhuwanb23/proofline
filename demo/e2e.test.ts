@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseEvidence } from "../packages/evidence-parser/src-ts/parse";
+import { parseErrorsToCodes, parseEvidence } from "../packages/evidence-parser/src-ts/parse";
 import { buildVerdictRequests } from "../packages/firebase-layer/src/ai/classification";
 import { guardVerdict } from "../packages/firebase-layer/src/ai/guard";
 import { buildVerdictPrompt } from "../packages/firebase-layer/src/ai/prompts";
@@ -73,8 +73,27 @@ describe("demo scenario — deterministic evidence", () => {
     expect(names).toMatch(/session timeout/i);
   });
 
-  it("produces no parse errors — nothing for the drawer to apologise for", () => {
-    expect(evidence.parseErrors).toEqual([]);
+  it("produces nothing degraded — nothing for the drawer to apologise for", () => {
+    /*
+     * This assertion used to be `expect(evidence.parseErrors).toEqual([])`,
+     * which was a PROXY for the real intent: the drawer should have nothing to
+     * warn about on the demo run.
+     *
+     * Phase 2.2.4 broke the proxy without breaking the intent. A plain
+     * `git diff` carries no dates, so `no_timestamp_in_diff` is now recorded on
+     * every undated diff — correctly, because staleness detection must know the
+     * difference between "undated" and "fresh". It is classified `informational`
+     * by `parseErrorsToCodes`, so it never reaches the drawer.
+     *
+     * The demo inputs are deliberately unchanged: they are the recorded scenario,
+     * and adding synthetic timestamps to make an assertion pass would be
+     * editing the evidence to suit the test.
+     */
+    const codes = parseErrorsToCodes(evidence.parseErrors);
+    expect(codes.degraded).toEqual([]);
+
+    // And the informational note is exactly the one expected, not a grab-bag.
+    expect(codes.informational).toEqual(["no_timestamp_in_diff"]);
   });
 });
 

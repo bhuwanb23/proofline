@@ -1,6 +1,7 @@
 import { ExtractionInputSchema } from "@proofline/shared-types";
 import { useId, useMemo, useState } from "react";
 import { describeBudget, previewBudget } from "../../lib/truncation";
+import { useOfflineCapabilities } from "../../store/connectivityStore";
 import { useUiStore } from "../../store/uiStore";
 
 /**
@@ -86,6 +87,8 @@ export function HandoffForm({
 
     onSubmit(candidate);
   };
+
+  const { canStartVerification } = useOfflineCapabilities();
 
   const ready =
     values.rawHandoffText.trim().length >= 10 &&
@@ -186,13 +189,29 @@ export function HandoffForm({
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-5">
         <p className="text-[11px] text-slate-500">
-          {budget.escalationReason === "diff_too_large"
-            ? "⚠ This run will use the cloud. Nothing is stored."
-            : "◆ On-device processing keeps your code private."}
+          {!canStartVerification ? (
+            <span className="text-amber-300">
+              ⚠ Offline — starting a verification needs a connection.
+            </span>
+          ) : budget.escalationReason === "diff_too_large" ? (
+            "⚠ This run will use the cloud. Nothing is stored."
+          ) : (
+            "◆ On-device processing keeps your code private."
+          )}
         </p>
         <button
           type="submit"
-          disabled={!ready || submitting}
+          /*
+           * Blocked offline (Phase 2.1.5). A verification needs a Firestore write
+           * AND two AI calls; all three need a network. Letting this button
+           * through produces a run that hangs at the first write — the worst
+           * possible state, because the user has committed to it and cannot tell
+           * whether it is working.
+           *
+           * The reason is stated in the copy beside the button rather than only
+           * in a tooltip, so a disabled control always explains itself.
+           */
+          disabled={!ready || submitting || !canStartVerification}
           className="rounded-lg bg-sky-500 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
         >
           {submitting ? "Starting…" : "Verify handoff →"}

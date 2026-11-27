@@ -13,7 +13,16 @@
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
-const MAX_FAILED_NAMES: usize = 10;
+mod ci_formats;
+mod junit;
+mod timestamps;
+
+/**
+ * Up from 10, matching the TypeScript reference. A broad regression should look
+ * like a broad regression; truncating at ten made thirty failures look like
+ * three unrelated ones.
+ */
+const MAX_FAILED_NAMES: usize = 200;
 const MAX_DIFF_LINES: usize = 50_000;
 
 #[derive(Serialize, Clone, Debug, Default)]
@@ -26,6 +35,20 @@ struct DiffStats {
     file_paths: Vec<String>,
     #[serde(rename = "modulesTouched")]
     modules_touched: Vec<String>,
+    /*
+     * Unix seconds, `None` when the diff carried no date (Phase 2.2.4).
+     *
+     * `Option<i64>` and serialized as `null`, never as 0: the whole point is
+     * that staleness detection can tell "the diff is undated" from "the diff is
+     * dated 1970". `serialize_missing_as_null` in `parse_evidence` is what makes
+     * `None` arrive as `null` on the JavaScript side rather than `undefined`.
+     */
+    #[serde(rename = "newestFileTimestamp")]
+    newest_file_timestamp: Option<i64>,
+    #[serde(rename = "oldestFileTimestamp")]
+    oldest_file_timestamp: Option<i64>,
+    #[serde(rename = "latestCommitTimestamp")]
+    latest_commit_timestamp: Option<i64>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -68,7 +91,8 @@ struct EvidenceResult {
 
 #[wasm_bindgen]
 pub fn version() -> String {
-    "1.1.0".to_string()
+    // 1.2.0: JUnit XML, GitHub Actions and CircleCI unwrapping, diff timestamps.
+    "1.2.0".to_string()
 }
 
 #[wasm_bindgen]
@@ -162,6 +186,10 @@ fn parse_diff(raw: &str) -> (DiffStats, Vec<String>) {
         }
         let modules = modules_of(&paths);
         errors.push("github_pr_format_detected".to_string());
+        let ts = timestamps::extract_diff_timestamps(text);
+        if !paths.is_empty() && ts.newest_file_timestamp.is_none() {
+            errors.push("no_timestamp_in_diff".to_string());
+        }
         return (
             DiffStats {
                 files_changed: files.max(paths.len()),
@@ -169,6 +197,9 @@ fn parse_diff(raw: &str) -> (DiffStats, Vec<String>) {
                 deletions,
                 file_paths: paths,
                 modules_touched: modules,
+                newest_file_timestamp: ts.newest_file_timestamp,
+                oldest_file_timestamp: ts.oldest_file_timestamp,
+                latest_commit_timestamp: ts.latest_commit_timestamp,
             },
             errors,
         );
@@ -178,6 +209,10 @@ fn parse_diff(raw: &str) -> (DiffStats, Vec<String>) {
         let paths = context_diff_paths(text);
         let modules = modules_of(&paths);
         errors.push("context_diff_format_unsupported".to_string());
+        let ts = timestamps::extract_diff_timestamps(text);
+        if !paths.is_empty() && ts.newest_file_timestamp.is_none() {
+            errors.push("no_timestamp_in_diff".to_string());
+        }
         return (
             DiffStats {
                 files_changed: paths.len(),
@@ -185,6 +220,9 @@ fn parse_diff(raw: &str) -> (DiffStats, Vec<String>) {
                 deletions: 0,
                 file_paths: paths,
                 modules_touched: modules,
+                newest_file_timestamp: ts.newest_file_timestamp,
+                oldest_file_timestamp: ts.oldest_file_timestamp,
+                latest_commit_timestamp: ts.latest_commit_timestamp,
             },
             errors,
         );
@@ -218,16 +256,15 @@ fn parse_diff(raw: &str) -> (DiffStats, Vec<String>) {
             continue;
         }
 
-        if let Some(rest) = line.strip_prefix("+++ ") {
-            if let Some(path) = strip_prefix(rest.trim()) {
-                push_unique(&mut file_paths, path);
-            }
-            in_hunk = false;
-            continue;
-        }
-
-        if let Some(rest) = line.strip_prefix("--- ") {
-            if let Some(path) = strip_prefix(rest.trim()) {
+        // `--- a/file<TAB>2026-11-27 14:32:00 +0000` — split on the TAB, or the
+        // timestamp becomes part of the path and one change reports as three
+        // files with two fabricated names.
+        if let Some(rest) = line
+            .strip_prefix("+++ ")
+            .or_else(|| line.strip_prefix("--- "))
+        {
+            let clean = rest.split('\t').next().unwrap_or("").trim();
+            if let Some(path) = strip_prefix(clean) {
                 push_unique(&mut file_paths, path);
             }
             in_hunk = false;
@@ -299,6 +336,12 @@ fn parse_diff(raw: &str) -> (DiffStats, Vec<String>) {
     modules.sort();
     modules.dedup();
 
+    // Only note a missing date when there was something to date.
+    let ts = timestamps::extract_diff_timestamps(text);
+    if !file_paths.is_empty() && ts.newest_file_timestamp.is_none() {
+        errors.push("no_timestamp_in_diff".to_string());
+    }
+
     (
         DiffStats {
             files_changed: file_paths.len(),
@@ -306,6 +349,9 @@ fn parse_diff(raw: &str) -> (DiffStats, Vec<String>) {
             deletions,
             file_paths,
             modules_touched: modules,
+            newest_file_timestamp: ts.newest_file_timestamp,
+            oldest_file_timestamp: ts.oldest_file_timestamp,
+            latest_commit_timestamp: ts.latest_commit_timestamp,
         },
         errors,
     )
@@ -732,29 +778,145 @@ fn parse_test_output(raw: &str) -> (TestStats, Vec<String>) {
         errors.push("ci_prefixes_stripped".to_string());
     }
 
-    if let Some(stats) = try_jest(text) {
-        return (stats, errors);
+    /*
+     * XML FIRST, and exclusively (Phase 2.2.1).
+     *
+     * JUnit XML bodies contain arbitrary test names and assertion text; a
+     * quoted previous run inside a failure message will match the Jest parser.
+     * When the input is XML, no other parser may look at it.
+     */
+    if let Some(junit) = junit::parse_junit_xml(text) {
+        errors.extend(junit.errors.clone());
+        return (
+            TestStats {
+                passed: junit.passed,
+                failed: junit.failed,
+                skipped: junit.skipped,
+                total: junit.total,
+                failed_test_names: junit.failed_names,
+                format: "junit-xml",
+            },
+            errors,
+        );
     }
-    if let Some(stats) = try_pytest(text) {
-        return (stats, errors);
+
+    /*
+     * CI WRAPPERS, stripped once and tried both ways (Phase 2.2.2, 2.2.3).
+     * The inner log goes back through the normal runner parsers; the CI-only
+     * signals are a fallback for when the runner summary was not captured.
+     */
+    /*
+     * Detection reads the RAW text, not the sanitised text — the same fix as the
+     * TypeScript reference, and for the same reason. `sanitize` strips
+     * `##[group]` markers and the `##[error] Process completed with exit code 1`
+     * line, which is precisely the evidence these detectors look for. Running
+     * detection after sanitisation meant a real GitHub Actions log reached here
+     * looking like ordinary output and reported "0 failed" for a failing build.
+     */
+    let gha = if ci_formats::looks_like_github_actions(raw) {
+        Some(ci_formats::read_github_actions(raw))
+    } else {
+        None
+    };
+    let circle = if ci_formats::looks_like_circleci(raw) {
+        Some(ci_formats::read_circleci(raw))
+    } else {
+        None
+    };
+
+    if gha.is_some() {
+        errors.push("github_actions_wrapper_stripped".to_string());
     }
-    if let Some(stats) = try_maven(text) {
-        return (stats, errors);
+    if circle.is_some() {
+        errors.push("circleci_wrapper_stripped".to_string());
     }
-    if let Some(stats) = try_gradle(text) {
-        return (stats, errors);
+
+    /*
+     * The unwrapped payload is sanitised too: a CI log can still carry colour
+     * codes inside its body, and the runner parsers anchor on line starts that
+     * ANSI escapes break.
+     */
+    let gha_inner = gha
+        .as_ref()
+        .map(|g| sanitize(&g.text))
+        .map(|(clean, _, _)| clean);
+    let circle_inner = circle
+        .as_ref()
+        .map(|c| sanitize(&c.text))
+        .map(|(clean, _, _)| clean);
+
+    let mut views: Vec<(&str, bool)> = Vec::new();
+    if let (Some(ref g), Some(ref inner)) = (&gha, &gha_inner) {
+        views.push((inner.as_str(), g.saw_non_zero_exit || g.saw_error_annotation));
     }
-    if let Some(stats) = try_junit(text) {
-        return (stats, errors);
+    if let (Some(ref c), Some(ref inner)) = (&circle, &circle_inner) {
+        views.push((inner.as_str(), c.saw_non_zero_exit));
     }
-    if let Some(stats) = try_vitest(text) {
-        return (stats, errors);
+    views.push((text, false));
+
+    for (candidate, exit_hint) in &views {
+        let attempt = try_jest(candidate)
+            .or_else(|| try_pytest(candidate))
+            .or_else(|| try_maven(candidate))
+            .or_else(|| try_gradle(candidate))
+            .or_else(|| try_vitest(candidate))
+            .or_else(|| try_go(candidate))
+            .or_else(|| try_mocha(candidate));
+
+        if let Some(mut stats) = attempt {
+            /*
+             * A non-zero exit only ever RAISES the failure count. It proves at
+             * least one failure, so it can correct a zero upward and must never
+             * overwrite a real count with the number 1.
+             */
+            if *exit_hint && stats.failed.unwrap_or(0) == 0 {
+                stats.failed = Some(1);
+                errors.push("ci_exit_code_implied_failure".to_string());
+            }
+            return (stats, errors);
+        }
     }
-    if let Some(stats) = try_go(text) {
-        return (stats, errors);
+
+    // CI summary table: counts and names, when no runner output survived.
+    if let Some(ref g) = gha {
+        if !g.table_rows.is_empty() {
+            let failed_rows: Vec<&(String, bool)> =
+                g.table_rows.iter().filter(|(_, pass)| !pass).collect();
+            errors.push("github_summary_table_used".to_string());
+            return (
+                TestStats {
+                    passed: Some(g.table_rows.len() - failed_rows.len()),
+                    failed: Some(failed_rows.len()),
+                    skipped: None,
+                    total: Some(g.table_rows.len()),
+                    failed_test_names: failed_rows
+                        .iter()
+                        .take(MAX_FAILED_NAMES)
+                        .map(|(name, _)| name.clone())
+                        .collect(),
+                    format: "github-actions",
+                },
+                errors,
+            );
+        }
     }
-    if let Some(stats) = try_mocha(text) {
-        return (stats, errors);
+
+    if let Some((passed, failed)) = gha.as_ref().and_then(|g| g.summary) {
+        errors.push("github_summary_line_used".to_string());
+        return (
+            TestStats {
+                passed,
+                failed,
+                skipped: None,
+                total: match (passed, failed) {
+                    (Some(p), Some(f)) => Some(p + f),
+                    _ => None,
+                },
+                failed_test_names: Vec::new(),
+                format: "github-actions",
+            },
+            errors,
+        );
     }
 
     // "All tests passed" with no counts is legitimate runner output, not a
@@ -869,29 +1031,12 @@ fn try_pytest(text: &str) -> Option<TestStats> {
     })
 }
 
-fn try_junit(text: &str) -> Option<TestStats> {
-    let idx = text.find("<testsuite")?;
-    let rest = &text[idx..];
-    let end = rest.find('>')?;
-    let attrs = &rest[..end];
-
-    let total = attr_num(attrs, "tests");
-    let failures = attr_num(attrs, "failures").unwrap_or(0);
-    let errors_count = attr_num(attrs, "errors").unwrap_or(0);
-    let skipped = attr_num(attrs, "skipped");
-    let failed = failures + errors_count;
-
-    let passed = total.map(|t| t.saturating_sub(failed + skipped.unwrap_or(0)));
-
-    Some(TestStats {
-        passed,
-        failed: Some(failed),
-        skipped,
-        total,
-        failed_test_names: Vec::new(),
-        format: "generic",
-    })
-}
+/*
+ * The Phase 1 JUnit parser lived here and read only the FIRST `<testsuite>`
+ * tag, reporting the result as `format: "generic"` — so a multi-module build
+ * showed the first module's counts under a name that hid the mistake. Replaced
+ * by `junit.rs`, which aggregates every suite and names the format honestly.
+ */
 
 fn try_vitest(text: &str) -> Option<TestStats> {
     // "      Tests  1 failed | 3 passed (4)"
@@ -1099,14 +1244,6 @@ fn leading_then_word(text: &str, word: &str) -> Option<usize> {
     head.parse().ok()
 }
 
-fn attr_num(attrs: &str, name: &str) -> Option<usize> {
-    let needle = format!("{}=\"", name);
-    let idx = attrs.find(&needle)? + needle.len();
-    let rest = &attrs[idx..];
-    let end = rest.find('"')?;
-    rest[..end].parse().ok()
-}
-
 fn sum_options(values: &[Option<usize>]) -> Option<usize> {
     let present: Vec<usize> = values.iter().filter_map(|v| *v).collect();
     if present.is_empty() {
@@ -1172,7 +1309,7 @@ mod tests {
 
     #[test]
     fn version_is_pinned() {
-        assert_eq!(version(), "1.1.0");
+        assert_eq!(version(), "1.2.0");
     }
 
     #[test]
@@ -1188,7 +1325,84 @@ mod tests {
         let (stats, errors) = parse_diff(diff);
         assert_eq!(stats.files_changed, 2);
         assert_eq!(stats.insertions, 1);
-        assert!(errors.is_empty());
+        /*
+         * `no_timestamp_in_diff` is expected, not a regression. A plain
+         * `git diff` carries no dates, and Phase 2.2.4 records that fact rather
+         * than inventing one. Assert on the errors that would indicate a real
+         * problem instead of demanding an empty list.
+         */
+        assert!(
+            errors.iter().all(|e| e == "no_timestamp_in_diff"),
+            "unexpected errors: {errors:?}"
+        );
+    }
+
+    #[test]
+    fn timestamps_are_extracted_from_headers() {
+        let diff = "diff --git a/x.ts b/x.ts\n\
+                    --- a/x.ts\t2026-11-25 14:32:00.000000000 +0000\n\
+                    +++ b/x.ts\t2026-11-27 09:15:00.000000000 +0000\n\
+                    @@ -1 +1,2 @@\n\
+                    +const a = 1;\n";
+        let (stats, errors) = parse_diff(diff);
+        // The tab-separated timestamp must NOT become part of the path.
+        assert_eq!(stats.files_changed, 1);
+        assert_eq!(stats.insertions, 1);
+        assert!(!errors.iter().any(|e| e == "no_timestamp_in_diff"));
+        // 2026-11-27T09:15:00Z
+        assert_eq!(stats.newest_file_timestamp, Some(1_795_770_900));
+        // 2026-11-25T14:32:00Z
+        assert_eq!(stats.oldest_file_timestamp, Some(1_795_617_120));
+    }
+
+    #[test]
+    fn timestamp_parsing_matches_known_epochs() {
+        use crate::timestamps::parse_git_timestamp;
+        // 2026-01-01T00:00:00Z
+        assert_eq!(parse_git_timestamp("2026-01-01T00:00:00Z"), Some(1_767_225_600));
+        // Same instant, expressed with a +05:30 offset.
+        assert_eq!(
+            parse_git_timestamp("2026-01-01T05:30:00+05:30"),
+            Some(1_767_225_600)
+        );
+        // Filesystem format with nanoseconds.
+        assert_eq!(
+            parse_git_timestamp("2026-01-01 00:00:00.000000000 +0000"),
+            Some(1_767_225_600)
+        );
+        // git log format.
+        assert_eq!(
+            parse_git_timestamp("Thu Jan 1 00:00:00 2026 +0000"),
+            Some(1_767_225_600)
+        );
+        // Garbage stays None — never "now".
+        assert_eq!(parse_git_timestamp("yesterday"), None);
+        assert_eq!(parse_git_timestamp(""), None);
+    }
+
+    #[test]
+    fn junit_aggregates_multiple_suites() {
+        let xml = "<testsuites tests=\"6\" failures=\"2\" errors=\"0\" skipped=\"1\">\
+                   <testsuite tests=\"3\" failures=\"1\"><testcase name=\"a\"/></testsuite>\
+                   <testsuite tests=\"3\" failures=\"1\"><testcase name=\"b\"/></testsuite>\
+                   </testsuites>";
+        let parsed = crate::junit::parse_junit_xml(xml).expect("xml");
+        assert_eq!(parsed.total, Some(6));
+        assert_eq!(parsed.failed, Some(2));
+        assert_eq!(parsed.skipped, Some(1));
+        assert_eq!(parsed.passed, Some(3));
+    }
+
+    #[test]
+    fn junit_never_panics_on_broken_xml() {
+        for input in [
+            "<testsuite",
+            "<testsuites><testsuite tests=\"3\"",
+            "<testsuite tests=\"x\" failures=\"y\"/>",
+            "<testsuite><testcase><failure></testcase></testsuite>",
+        ] {
+            let _ = crate::junit::parse_junit_xml(input);
+        }
     }
 
     #[test]

@@ -2,6 +2,7 @@ import {
   callGenerateExport,
   getDb,
   getFirebaseApp,
+  offlineCapabilities,
   subscribeToClaims,
   subscribeToHandoff,
 } from "@proofline/firebase-layer";
@@ -10,6 +11,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AppShell } from "../components/layout/AppShell";
 import { buildReportMarkdown, claimsToReportClaims } from "../lib/export";
+import { useConnectivityStore } from "../store/connectivityStore";
 import { selectVerdictCounts, useHandoffStore } from "../store/handoffStore";
 
 /**
@@ -62,6 +64,30 @@ export function ExportScreen() {
 
   useEffect(() => {
     if (!handoffId || !handoff || claims.length === 0) return;
+    /*
+     * Offline: skip the Cloud Function call entirely (Phase 2.1.5).
+     *
+     * The local Markdown report is already built from cached Firestore data and
+     * is byte-for-byte what the user wants — the server call is a refinement,
+     * not the content. Firing it while offline means a request that fails after
+     * a timeout (30 s of the user waiting) to produce something the screen
+     * already has.
+     */
+    /*
+     * Read imperatively rather than through a hook.
+     *
+     * A hook would make connectivity a reactive dependency of this effect, and
+     * that is the wrong semantics twice over: the check only matters at the
+     * moment the request is about to be made, and a re-run on every flap would
+     * re-fire an expensive Cloud Function call. Zustand's `getState()` reads the
+     * current value without subscribing, which expresses exactly the intent —
+     * a one-shot guard — and removes the dependency honestly instead of
+     * suppressing a linter that saw the real dependency.
+     */
+    if (!offlineCapabilities(useConnectivityStore.getState().snapshot.state).canExport) {
+      setServerStatus("unavailable");
+      return;
+    }
     let cancelled = false;
 
     void (async () => {
@@ -160,8 +186,15 @@ export function ExportScreen() {
           </span>
         ) : serverStatus === "unavailable" ? (
           <span className="text-slate-500">
-            Generated in this browser. The server-side export is unavailable (Cloud Functions need
-            the Blaze plan), so this copy is complete but not countersigned.
+            {/*
+              The reason matters and used to be assumed. "Cloud Functions need
+              the Blaze plan" was true in Phase 1 and is the wrong explanation
+              for every offline user — they would go looking for a billing
+              problem that does not exist. Name the actual cause.
+            */}
+            {offlineCapabilities(useConnectivityStore.getState().snapshot.state).canExport
+              ? "Generated in this browser. The server-side export is unavailable (Cloud Functions need the Blaze plan), so this copy is complete but not countersigned."
+              : "Generated in this browser from your saved data. The server countersignature needs a connection — reconnect and reload to get it. The content is identical."}
           </span>
         ) : (
           <span className="text-slate-600">Generating…</span>

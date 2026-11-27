@@ -27,12 +27,12 @@ import { FIXTURES } from "./fixtures";
  */
 
 describe("TypeScript reference parser", () => {
-  it("is version 1.1.0", () => {
-    expect(PARSER_VERSION).toBe("1.1.0");
+  it("is version 1.2.0", () => {
+    expect(PARSER_VERSION).toBe("1.2.0");
   });
 
   it("advertises every format it actually handles", () => {
-    expect(SUPPORTED_FORMATS).toHaveLength(10);
+    expect(SUPPORTED_FORMATS).toHaveLength(11);
     expect(SUPPORTED_FORMATS).toContain("Jest");
     expect(SUPPORTED_FORMATS).toContain("Pytest");
     expect(SUPPORTED_FORMATS).toContain("JUnit XML");
@@ -95,10 +95,21 @@ describe("parser invariants that hold for every input", () => {
     }
   });
 
-  it("bounds failed test names at ten", () => {
+  it("bounds failed test names without truncating a normal suite", () => {
+    /*
+     * The bound exists to keep the payload finite, not to hide information.
+     * Phase 1 capped at 10, which made a broad regression look like a handful of
+     * unrelated failures — the list is what lets the juror see the SHAPE of the
+     * breakage. 200 still bounds it: a suite with more than 200 distinct
+     * failures has told you everything you need at 200.
+     */
     const many = Array.from({ length: 40 }, (_, i) => `  ● test number ${i}`).join("\n");
     const r = parseEvidence("", `${many}\nTests: 0 passed, 40 failed, 40 total`);
-    expect(r.testStats.failedTestNames.length).toBeLessThanOrEqual(10);
+    expect(r.testStats.failedTestNames.length).toBe(40);
+
+    const huge = Array.from({ length: 500 }, (_, i) => `  ● test number ${i}`).join("\n");
+    const r2 = parseEvidence("", `${huge}\nTests: 0 passed, 500 failed, 500 total`);
+    expect(r2.testStats.failedTestNames.length).toBeLessThanOrEqual(200);
   });
 
   it("distinguishes unparseable from zero", () => {

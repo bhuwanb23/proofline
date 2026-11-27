@@ -19,6 +19,8 @@ export * from "./env";
 export * from "./appcheck-routing";
 export * from "./config";
 export * from "./app-check";
+export * from "./appcheck-recovery";
+export * from "./connectivity";
 export * from "./auth";
 export * from "./remote-config";
 export * from "./firestore";

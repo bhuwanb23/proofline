@@ -25,11 +25,19 @@
  */
 
 import {
+  looksLikeCircleCi,
+  looksLikeGitHubActions,
+  readCircleCi,
+  readGitHubActions,
+} from "./ci-formats";
+import { parseJUnitXml } from "./junit";
+import {
   extractGitHubPrSummary,
   looksLikeContextDiff,
   looksLikeGitHubPr,
   sanitizeTerminalOutput,
 } from "./sanitize";
+import { extractDiffTimestamps } from "./timestamps";
 
 export interface DiffStats {
   filesChanged: number;
@@ -37,6 +45,15 @@ export interface DiffStats {
   deletions: number;
   filePaths: string[];
   modulesTouched: string[];
+  /**
+   * Unix seconds, or null when the diff carried no date (Phase 2.2.4).
+   *
+   * Null is the common case and must stay null — see `timestamps.ts` for why
+   * substituting the current time here would corrupt every staleness verdict.
+   */
+  newestFileTimestamp: number | null;
+  oldestFileTimestamp: number | null;
+  latestCommitTimestamp: number | null;
 }
 
 export type TestFormat =
@@ -45,6 +62,7 @@ export type TestFormat =
   | "go"
   | "maven"
   | "gradle"
+  | "junit-xml"
   | "github-actions"
   | "generic"
   | "none";
@@ -66,7 +84,13 @@ export interface ParsedEvidence {
   truncated: boolean;
 }
 
-const MAX_FAILED_NAMES = 10;
+/**
+ * Up from 10. A 400-test suite with 30 failures should show 30 names — the list
+ * is what lets a judge (and the juror prompt) see WHICH tests broke, and
+ * truncating at 10 made a broad regression look like three unrelated failures.
+ * 200 keeps the payload bounded without lying about the shape of the failure.
+ */
+const MAX_FAILED_NAMES = 200;
 /**
  * Phase 2 raises the diff ceiling from 50k to 100k lines but parses at most the
  * first 5,000 — the spec's number. Rationale: counting 100k lines single-threaded
@@ -94,6 +118,9 @@ export function parseDiff(raw: string): {
     deletions: 0,
     filePaths: [],
     modulesTouched: [],
+    newestFileTimestamp: null,
+    oldestFileTimestamp: null,
+    latestCommitTimestamp: null,
   };
 
   const sanitized = sanitizeTerminalOutput(raw);
@@ -175,18 +202,19 @@ export function parseDiff(raw: string): {
       continue;
     }
 
-    if (line.startsWith("+++ ")) {
-      const path = stripPrefix(line.slice(4).trim());
-      if (path && path !== "/dev/null" && !seen.has(path)) {
-        seen.add(path);
-        filePaths.push(path);
-      }
-      inHunk = false;
-      continue;
-    }
-
-    if (line.startsWith("--- ")) {
-      const path = stripPrefix(line.slice(4).trim());
+    /*
+     * `--- a/file<TAB>2026-11-27 14:32:00 +0000` (Phase 2.2.4).
+     *
+     * Git appends an mtime to these headers when the diff was produced against
+     * another tree or with --no-index. Slicing at 4 and trimming left the whole
+     * timestamp glued to the path, so `src/auth/login.ts<TAB>2026-11-27…`
+     * became a distinct "file" — one real change reported as three files, and
+     * two fabricated paths in the evidence the juror is asked to trust. Split
+     * on the TAB, which is the only place git ever puts it.
+     */
+    if (line.startsWith("+++ ") || line.startsWith("--- ")) {
+      const raw = line.slice(4).split("\t")[0] ?? "";
+      const path = stripPrefix(raw.trim());
       if (path && path !== "/dev/null" && !seen.has(path)) {
         seen.add(path);
         filePaths.push(path);
@@ -266,8 +294,28 @@ export function parseDiff(raw: string): {
     new Set(filePaths.map(moduleOf).filter((m): m is string => m !== null))
   ).sort();
 
+  /*
+   * Only note the absence of timestamps when there was actually a diff to date.
+   * An empty diff already reports `empty_diff`; adding "and it has no dates"
+   * describes the same fact twice and makes the advisory list look noisier than
+   * the input warrants.
+   */
+  const timestamps = extractDiffTimestamps(text);
+  if (seen.size > 0 && timestamps.newestFileTimestamp === null) {
+    errors.push("no_timestamp_in_diff");
+  }
+
   return {
-    stats: { filesChanged: seen.size, insertions, deletions, filePaths, modulesTouched },
+    stats: {
+      filesChanged: seen.size,
+      insertions,
+      deletions,
+      filePaths,
+      modulesTouched,
+      newestFileTimestamp: timestamps.newestFileTimestamp,
+      oldestFileTimestamp: timestamps.oldestFileTimestamp,
+      latestCommitTimestamp: timestamps.latestCommitTimestamp,
+    },
     errors,
     truncated,
   };
@@ -333,6 +381,13 @@ function parseGitHubPrDiff(text: string): {
     new Set(filePaths.map(moduleOf).filter((m): m is string => m !== null))
   ).sort();
 
+  const timestamps = extractDiffTimestamps(text);
+  // Same rule as the unified path: only complain about missing dates when there
+  // were paths to date in the first place.
+  if (filePaths.length > 0 && timestamps.newestFileTimestamp === null) {
+    errors.push("no_timestamp_in_diff");
+  }
+
   return {
     stats: {
       filesChanged: Math.max(filesChanged, seen.size),
@@ -340,6 +395,9 @@ function parseGitHubPrDiff(text: string): {
       deletions: finalDeletions,
       filePaths,
       modulesTouched,
+      newestFileTimestamp: timestamps.newestFileTimestamp,
+      oldestFileTimestamp: timestamps.oldestFileTimestamp,
+      latestCommitTimestamp: timestamps.latestCommitTimestamp,
     },
     errors,
   };
@@ -372,12 +430,17 @@ function parseContextDiffFiles(text: string): DiffStats {
     new Set(filePaths.map(moduleOf).filter((m): m is string => m !== null))
   ).sort();
 
+  const timestamps = extractDiffTimestamps(text);
+
   return {
     filesChanged: seen.size,
     insertions: 0,
     deletions: 0,
     filePaths,
     modulesTouched,
+    newestFileTimestamp: timestamps.newestFileTimestamp,
+    oldestFileTimestamp: timestamps.oldestFileTimestamp,
+    latestCommitTimestamp: timestamps.latestCommitTimestamp,
   };
 }
 
@@ -447,24 +510,134 @@ export function parseTestOutput(raw: string): {
   if (sanitized.hadAnsi) errors.push("ansi_escapes_stripped");
   if (sanitized.prefixesStripped > 0) errors.push("ci_prefixes_stripped");
 
+  /*
+   * XML FIRST, and exclusively (Phase 2.2.1).
+   *
+   * JUnit XML contains arbitrary test names and assertion bodies. A previous
+   * run quoted in a failure message — "expected `Tests: 2 failed` but got 0" —
+   * matches the Jest parser. A classname of `auth.test.ts` matches Go's `ok`
+   * pattern. So if the input is XML, no other parser may look at it, and the
+   * order here is not a preference but a correctness requirement.
+   */
+  const junit = parseJUnitXml(text);
+  if (junit) {
+    errors.push(...junit.errors);
+    return { stats: junit.stats, errors };
+  }
+
+  /*
+   * CI WRAPPERS, unwrapped once and tried both ways (Phase 2.2.2, 2.2.3).
+   *
+   * GitHub Actions and CircleCI decorate a runner's output rather than
+   * replacing it, so the inner log is passed to the normal parsers below. The
+   * CI-only signals (markdown summary table, non-zero exit) are used as a
+   * fallback for when the runner's own summary was not captured — never as a
+   * first choice, because a table can count ✅ rows but cannot tell 4 tests
+   * from 4 suites, and has no test names.
+   */
+  /*
+   * Detection and unwrapping read the RAW text, not the sanitised text.
+   *
+   * This is load-bearing and it took two failing fixtures to see. The sanitizer
+   * strips `##[group]` markers and CircleCI's `TIMESTAMP | ` prefixes — which is
+   * exactly the evidence these detectors look for. Running them on the cleaned
+   * text meant a real GitHub Actions workflow log and a real CircleCI log both
+   * arrived here looking like ordinary output with a stray `##[error]` line,
+   * fell through to the generic counter, and reported "0 passed, 0 failed" for
+   * a failing build.
+   *
+   * Sanitising is still correct for the runner parsers below, and the inner log
+   * from `readGitHubActions` is used as-is. Detection just has to happen where
+   * the markers still exist.
+   */
+  const gha = looksLikeGitHubActions(raw) ? readGitHubActions(raw) : null;
+  const circle = looksLikeCircleCi(raw) ? readCircleCi(raw) : null;
+
+  if (gha || circle) {
+    errors.push(gha ? "github_actions_wrapper_stripped" : "circleci_wrapper_stripped");
+  }
+
+  const views: { text: string; exitHint: boolean }[] = [];
+  if (gha) {
+    // The unwrapped text is passed through the sanitizer too: a CI log can
+    // still contain colour codes inside its payload, and the runner parsers
+    // anchor on line starts that ANSI escapes break.
+    const inner = sanitizeTerminalOutput(gha.text).text;
+    views.push({ text: inner, exitHint: gha.sawNonZeroExit || gha.sawErrorAnnotation });
+  }
+  if (circle) {
+    const inner = sanitizeTerminalOutput(circle.text).text;
+    views.push({ text: inner, exitHint: circle.sawNonZeroExit });
+  }
+  views.push({ text, exitHint: false });
+
   // Order matters: the most structured, least ambiguous format wins. A Vitest
   // run also contains the word "failed", so a generic pass/fail counter would
   // produce a plausible but wrong answer if consulted first.
-  const attempts: [string, () => TestStats | null][] = [
-    ["jest", () => tryJest(text)],
-    ["pytest", () => tryPytest(text)],
-    ["maven", () => tryMaven(text)],
-    ["gradle", () => tryGradle(text)],
-    ["junit", () => tryJUnit(text)],
-    ["vitest", () => tryVitest(text)],
-    ["go", () => tryGo(text)],
-    ["mocha", () => tryMocha(text)],
-    ["gha", () => tryGitHubActions(text)],
+  const buildAttempts = (candidate: string): [string, () => TestStats | null][] => [
+    ["jest", () => tryJest(candidate)],
+    ["pytest", () => tryPytest(candidate)],
+    ["maven", () => tryMaven(candidate)],
+    ["gradle", () => tryGradle(candidate)],
+    ["vitest", () => tryVitest(candidate)],
+    ["go", () => tryGo(candidate)],
+    ["mocha", () => tryMocha(candidate)],
+    ["gha", () => tryGitHubActions(candidate)],
   ];
 
-  for (const [, attempt] of attempts) {
-    const stats = attempt();
-    if (stats) return { stats, errors };
+  for (const view of views) {
+    for (const [, attempt] of buildAttempts(view.text)) {
+      const stats = attempt();
+      if (stats) {
+        /*
+         * The exit code is the one fact the runner output cannot contain, and it
+         * only ever raises the failure count. `Math.max` rather than assignment:
+         * a non-zero exit proves at least one failure, so it can correct a zero
+         * upward but must never overwrite a real count with the number 1.
+         */
+        if (view.exitHint && (stats.failed ?? 0) === 0) {
+          stats.failed = Math.max(1, stats.failed ?? 0);
+          errors.push("ci_exit_code_implied_failure");
+        }
+        return { stats, errors };
+      }
+    }
+  }
+
+  /* --- CI summary table: counts and names, no runner output --------- */
+  const table = gha?.tableRows.length ? gha.tableRows : [];
+  if (table.length > 0) {
+    const failedRows = table.filter((r) => !r.passed);
+    errors.push("github_summary_table_used");
+    return {
+      stats: {
+        passed: table.length - failedRows.length,
+        failed: failedRows.length,
+        skipped: null,
+        total: table.length,
+        failedTestNames: failedRows.slice(0, MAX_FAILED_NAMES).map((r) => r.name),
+        format: "github-actions",
+      },
+      errors,
+    };
+  }
+
+  const ciSummary = gha?.summary;
+  if (ciSummary && (ciSummary.passed !== null || ciSummary.failed !== null)) {
+    const passed = ciSummary.passed;
+    const failed = ciSummary.failed;
+    errors.push("github_summary_line_used");
+    return {
+      stats: {
+        passed,
+        failed,
+        skipped: null,
+        total: passed !== null && failed !== null ? passed + failed : null,
+        failedTestNames: [],
+        format: "github-actions",
+      },
+      errors,
+    };
   }
 
   /* --- "All tests passed" with no counts ------------------------- */
@@ -650,29 +823,15 @@ function tryGradle(text: string): TestStats | null {
   };
 }
 
-/* --- JUnit XML --- */
-function tryJUnit(text: string): TestStats | null {
-  const m = text.match(/<testsuite\b[^>]*>/);
-  if (!m) return null;
-
-  const attrs = m[0];
-  const total = attrsNum(attrs, "tests");
-  const failures = attrsNum(attrs, "failures");
-  const errorsCount = attrsNum(attrs, "errors");
-  const skipped = attrsNum(attrs, "skipped");
-
-  const failed = (failures ?? 0) + (errorsCount ?? 0);
-  const passed = total !== null ? Math.max(0, total - failed - (skipped ?? 0)) : null;
-
-  return {
-    passed,
-    failed,
-    skipped,
-    total,
-    failedTestNames: collect(text, /<testcase[^>]*name="([^"]+)"[^>]*>\s*<(?:failure|error)/gm),
-    format: "generic",
-  };
-}
+/*
+ * The Phase 1 JUnit parser lived here and read only the FIRST `<testsuite>`
+ * tag. It is gone: `junit.ts` walks the element tree, aggregates every suite,
+ * honours `<testsuites>` root aggregates, counts `<skipped>` children, and
+ * falls back to a labelled regex pass on broken XML. Leaving the old one in
+ * place as a "fallback" would have been worse than deleting it — it returned
+ * `format: "generic"`, so a multi-module Maven build reported the first
+ * module's counts under a format name that hid the mistake.
+ */
 
 /* --- Vitest summary block --- */
 function tryVitest(text: string): TestStats | null {
@@ -817,11 +976,6 @@ function sumOrNull(...values: (number | null)[]): number | null {
   return present.reduce((a, b) => a + b, 0);
 }
 
-function attrsNum(attrs: string, name: string): number | null {
-  const m = attrs.match(new RegExp(`${name}="(\\d+)"`));
-  return m?.[1] ? Number(m[1]) : null;
-}
-
 function collect(text: string, re: RegExp): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(re)) {
@@ -917,6 +1071,45 @@ export function parseErrorsToCodes(parseErrors: string[]): {
       case "ci_prefixes_stripped":
       case "github_pr_format_detected":
       case "tests_total_normalized":
+      case "github_actions_wrapper_stripped":
+      case "circleci_wrapper_stripped":
+      case "github_summary_table_used":
+      case "github_summary_line_used":
+      case "junit_xml_regex_salvage":
+      case "junit_xml_missing_tests_attribute":
+      case "junit_xml_missing_failures_attribute":
+        /*
+         * Informational, not degraded. None of these change what the parser
+         * could extract — they describe HOW it extracted. Surfacing them as
+         * warnings would train the user to dismiss the warning area, and the
+         * one time it matters nobody would read it.
+         */
+        informational.push(token);
+        break;
+      case "no_timestamp_in_diff":
+        /*
+         * Fires on almost every real diff: a plain `git diff` carries no dates.
+         * Informational specifically because it is the COMMON case — if this
+         * were a warning the panel would be permanently yellow, and a permanent
+         * warning is indistinguishable from no warning.
+         */
+        informational.push(token);
+        break;
+      case "junit_xml_malformed":
+      case "junit_xml_count_mismatch":
+      case "junit_xml_unparseable":
+        // These DO change the reading: the counts may be partial or wrong.
+        informational.push(token);
+        degraded.push(token);
+        break;
+      case "ci_exit_code_implied_failure":
+        /*
+         * The failure count was raised because CI reported a non-zero exit but
+         * the runner's own summary was missing. The number is a floor, not a
+         * count, so it is recorded as degraded and the verdict engine treats it
+         * like any other softened evidence.
+         */
+        degraded.push(token);
         informational.push(token);
         break;
       default:
@@ -928,7 +1121,7 @@ export function parseErrorsToCodes(parseErrors: string[]): {
   return { codes, degraded, informational };
 }
 
-export const PARSER_VERSION = "1.1.0";
+export const PARSER_VERSION = "1.2.0";
 
 export const SUPPORTED_FORMATS = [
   "Jest",
@@ -940,6 +1133,7 @@ export const SUPPORTED_FORMATS = [
   "Maven Surefire",
   "Gradle",
   "GitHub Actions",
+  "CircleCI",
   "generic PASS/FAIL",
 ] as const;
 
