@@ -1,0 +1,53 @@
+{
+  "parser": "1.2.0",
+  "node": "v20.20.2",
+  "wasm": true,
+  "rows": [
+    {
+      "label": "A/B/C medium diff (≈500 lines)",
+      "bytes": 5457,
+      "engine": "wasm",
+      "medianMs": 0.3740490000000136,
+      "minMs": 0.33172799999999825,
+      "maxMs": 0.5598439999999982,
+      "runs": 8
+    },
+    {
+      "label": "D   large diff (≈2000 lines)",
+      "bytes": 20771,
+      "engine": "wasm",
+      "medianMs": 1.3231700000000046,
+      "minMs": 1.2415960000000155,
+      "maxMs": 1.6030640000000176,
+      "runs": 8
+    },
+    {
+      "label": "BUDGET 10k lines",
+      "bytes": 103265,
+      "engine": "wasm",
+      "medianMs": 4.731223,
+      "minMs": 2.2512010000000373,
+      "maxMs": 5.457692000000009,
+      "runs": 4
+    },
+    {
+      "label": "medium — TS reference",
+      "bytes": 5457,
+      "engine": "typescript",
+      "medianMs": 0.30048599999997805,
+      "minMs": 0.20900000000000318,
+      "maxMs": 2.0741730000000302,
+      "runs": 8
+    },
+    {
+      "label": "large  — TS reference",
+      "bytes": 20771,
+      "engine": "typescript",
+      "medianMs": 0.9365129999999908,
+      "minMs": 0.8690789999999993,
+      "maxMs": 1.299966999999981,
+      "runs": 8
+    }
+  ],
+  "generatedAt": "2026-11-27T15:06:26.730Z"
+}

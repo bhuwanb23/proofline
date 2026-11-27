@@ -50,6 +50,23 @@ export default defineConfig({
         // dependency reached through @proofline/firebase-layer, so naming it as
         // an entry module fails to resolve from the app root.
         manualChunks(id) {
+          /*
+           * Analytics gets its own chunk, and it is the only one of these that
+           * is loaded on demand.
+           *
+           * A blanket rule folding every `@firebase/*` package into one
+           * `firebase` chunk looks tidy and destroys the point of the dynamic
+           * import in `timing-sink.ts`: Rollup honours `manualChunks` over
+           * dynamic-import splitting, so ~3.7 kB gzipped of Analytics ended up
+           * in the chunk that loads before first paint — paid on every page
+           * load to instrument a feature most sessions never reach.
+           *
+           * `@firebase/analytics` must be matched before the general Firebase
+           * rule, since the general rule would otherwise claim it.
+           */
+          if (id.includes("node_modules") && /@firebase[/\\]analytics/.test(id)) {
+            return "firebase-analytics";
+          }
           if (id.includes("node_modules") && /@firebase|[/\\]firebase[/\\]/.test(id)) {
             return "firebase";
           }

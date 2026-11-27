@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "Apache-2.0",
-  "description": "Fact-check developer handoffs against real code evidence \u2014 private by architecture.",
+  "description": "Fact-check developer handoffs against real code evidence — private by architecture.",
   "packageManager": "pnpm@9.15.0",
   "engines": {
     "node": ">=20"
@@ -23,10 +23,13 @@
     "deploy:rc": "firebase deploy --only remoteconfig",
     "test:rust": "pnpm --filter @proofline/evidence-parser test:rust",
     "test:e2e": "vitest run --config vitest.config.ts",
-    "eval:prompt": "tsx scripts/eval-prompt.ts"
+    "eval:prompt": "tsx scripts/eval-prompt.ts",
+    "perf:baseline": "tsx scripts/perf-baseline.mts",
+    "perf:optimize-wasm": "bash scripts/optimize-wasm.sh"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
+    "tsx": "^4.23.15",
     "typescript": "^5.7.2",
     "vitest": "^5.1.2"
   }

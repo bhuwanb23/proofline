@@ -83,3 +83,65 @@ describe("Remote Config values are type-safe after the getters run", () => {
     expect(parsed.judgement_model_id).not.toMatch(/gemini-2\./);
   });
 });
+
+/* ------------------------------------------------------------------ */
+/* Session cache (Phase 2.4.3, optimisation 5)                        */
+/* ------------------------------------------------------------------ */
+
+describe("session cache behaviour", () => {
+  /*
+   * These exercise the cache functions through a stubbed sessionStorage rather
+   * than through `initRemoteConfig`, which needs a live Firebase app. The parts
+   * worth testing are the decisions — write on success, read only when nothing
+   * is activated, validate on read — not the SDK call.
+   */
+
+  it("round-trips values through sessionStorage-shaped storage", async () => {
+    const { __remoteConfigCacheForTest } = await import("../src/remote-config");
+    const store = new Map<string, string>();
+    const fake = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    };
+
+    const values = { ...REMOTE_CONFIG_DEFAULTS, claim_extraction_prompt_version: "v1.2" };
+    __remoteConfigCacheForTest.write(values, fake);
+    expect(__remoteConfigCacheForTest.read(fake)).toEqual(values);
+  });
+
+  it("rejects a cached value whose shape this build no longer accepts", async () => {
+    /*
+     * A cache written by an older deploy can carry a key this build dropped or a
+     * type it changed. An unvalidated cache is a way for a previous release to
+     * keep running inside a new one — and the symptom would be a knob that
+     * silently does nothing, which reads as a Remote Config bug.
+     */
+    const { __remoteConfigCacheForTest } = await import("../src/remote-config");
+    const fake = {
+      getItem: () => JSON.stringify({ claim_extraction_prompt_version: 42 }),
+      setItem: () => undefined,
+    };
+    expect(__remoteConfigCacheForTest.read(fake)).toBeNull();
+  });
+
+  it("returns null rather than throwing when storage is unavailable", async () => {
+    // Private mode, disabled storage, quota. The app must run on defaults.
+    const { __remoteConfigCacheForTest } = await import("../src/remote-config");
+    const hostile = {
+      getItem: () => {
+        throw new Error("SecurityError");
+      },
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    };
+    expect(__remoteConfigCacheForTest.read(hostile)).toBeNull();
+    expect(() => __remoteConfigCacheForTest.write(REMOTE_CONFIG_DEFAULTS, hostile)).not.toThrow();
+  });
+
+  it("survives malformed JSON", async () => {
+    const { __remoteConfigCacheForTest } = await import("../src/remote-config");
+    const fake = { getItem: () => "{not json", setItem: () => undefined };
+    expect(__remoteConfigCacheForTest.read(fake)).toBeNull();
+  });
+});

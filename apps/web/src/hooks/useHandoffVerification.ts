@@ -1,17 +1,22 @@
 import { PARSER_VERSION } from "@proofline/evidence-parser";
-import { parseWithBestEngine } from "@proofline/evidence-parser/wasm";
+import { initWasmParser, parseWithBestEngine } from "@proofline/evidence-parser/wasm";
 import {
   type ClassificationOutcome,
   ExtractionError,
+  type TimingCondition,
+  TimingRecorder,
   buildVerdictRequests,
   claimIdFor,
   classifyAllClaims,
-  createClaim,
+  createAnalyticsTimingSink,
+  createClaimsBatch,
   createHandoff,
+  emitTiming,
   extractClaims,
   getDb,
   getFirebaseApp,
   initializeExtractionDevice,
+  logTimingReport,
   setHandoffAbstraction,
   setHandoffClaimCount,
   setHandoffEvidenceAtoms,
@@ -19,6 +24,7 @@ import {
   updateHandoffRouting,
   updateHandoffStatus,
 } from "@proofline/firebase-layer";
+
 import { getRemoteConfigValues, initRemoteConfig } from "@proofline/firebase-layer";
 import {
   type ClaimDoc,
@@ -78,7 +84,18 @@ export function useHandoffVerification() {
    * referenced the inner one before its `const` was initialised) for no benefit.
    */
   const verify = useCallback(
-    async (input: HandoffInput): Promise<VerifyOutcome> => {
+    async (
+      input: HandoffInput,
+      /**
+       * Which baseline condition this run is measured under (spec 2.4.1).
+       *
+       * Tri-state rather than a boolean because the budget only applies to
+       * specific conditions: holding a cold-start run to the warm-Nano badge
+       * target would send someone optimising a target that was never meant to
+       * apply to it.
+       */
+      timingCondition?: TimingCondition
+    ): Promise<VerifyOutcome> => {
       /*
        * Phase 2.1 concurrency guard. Claimed BEFORE any work, released in the
        * `finally` below. A second submit while one is live is refused rather
@@ -93,7 +110,7 @@ export function useHandoffVerification() {
       }
 
       try {
-        return await runVerification(input, run, ownerUid);
+        return await runVerification(input, run, ownerUid, timingCondition);
       } finally {
         run.finish();
       }
@@ -117,7 +134,8 @@ export function useHandoffVerification() {
   async function runVerification(
     input: HandoffInput,
     run: RunHandle,
-    ownerUid: string
+    ownerUid: string,
+    timingCondition: TimingCondition = "unspecified"
   ): Promise<VerifyOutcome> {
     /*
      * Captured once, at the start of the run, and used as the handoff's
@@ -160,6 +178,37 @@ export function useHandoffVerification() {
     const app = getFirebaseApp();
     const db = getDb(app);
 
+    /*
+     * T0 — the click. Captured before the first await, because everything the
+     * budget says is measured FROM this instant: an idle tab left open for an
+     * hour must not inflate time-to-first-badge.
+     *
+     * The recorder is a local, not store state. Marks are written from async
+     * paths interleaved with `await`s; putting them in Zustand would trigger a
+     * re-render per mark during the exact window where the UI must stay
+     * responsive, and would make the measurement perturb the thing it measures.
+     */
+    const timing = new TimingRecorder({ condition: timingCondition });
+    timing.mark("T0");
+
+    /*
+     * Optimization 6 — WASM load starts HERE, not at app startup and not at
+     * the parse call.
+     *
+     * The parse itself (`parseWithBestEngine`) is synchronous and only uses the
+     * WASM engine if a module is already resolved. Nothing in the app used to
+     * call `initWasmParser` outside the diagnostics screen, so every real
+     * verification silently ran the TypeScript parser: the WASM was downloaded,
+     * listed in the build report, and never actually used. Starting the load at
+     * T0 fixes that AND hides its latency: the fetch and the instantiation
+     * overlap model initialisation and Stage 1 inference, which take seconds.
+     *
+     * Not awaited. A failed load is a legitimate outcome — `parseWithBestEngine`
+     * falls back to TypeScript, and awaiting here would add the 3 s WASM timeout
+     * to every run on a machine where it cannot load.
+     */
+    void initWasmParser();
+
     /* ---------------------------------------------------------- */
     /* 1. Handoff document                                        */
     /* ---------------------------------------------------------- */
@@ -185,6 +234,7 @@ export function useHandoffVerification() {
         handoffId
       );
       store.setHandoffId(handoffId);
+      timing.mark("T1");
       store.finishStep("creating_handoff");
     } catch (err) {
       store.failStep("creating_handoff", "Could not create handoff");
@@ -209,6 +259,8 @@ export function useHandoffVerification() {
       store.setModelProgress(progress.progress, progress.message);
     });
     store.setNanoAvailable(device.available);
+    // T2 — device readiness is confirmed either way: "unavailable" is a result.
+    timing.mark("T2");
 
     /*
      * Phase 2.1.1 — record WHY the device was unavailable, not just that it
@@ -234,6 +286,7 @@ export function useHandoffVerification() {
     store.beginStep("extracting", "Extracting claims");
 
     let extraction: Awaited<ReturnType<typeof extractClaims>>;
+    timing.mark("T3");
     try {
       extraction = await extractClaims(
         {
@@ -251,6 +304,10 @@ export function useHandoffVerification() {
       await safeStatus(db, handoffId, "error", describeExtractionError(err));
       throw err;
     }
+
+    // T4 — Stage 1 returned AND passed Zod (extractClaims only resolves on a
+    // validated response, so this mark cannot precede validation).
+    timing.mark("T4");
 
     store.setExtraction({
       extractionSource: extraction.inferenceSource,
@@ -279,7 +336,18 @@ export function useHandoffVerification() {
      * fixtures, so the fallback is not a degraded result; it is the same
      * answer, slower. `engine` is recorded so the drawer can say which ran.
      */
+    /*
+     * T5/T6 bracket the parse.
+     *
+     * `parseWithBestEngine` is synchronous, so the two marks are adjacent in
+     * source and the interval is still meaningful: it includes whichever engine
+     * ran. When the WASM module has not loaded yet, the TS reference runs inside
+     * this window and the interval is the honest cost of that fallback — which is
+     * exactly what optimisation 6's tradeoff has to be judged against.
+     */
+    timing.mark("T5");
     const parseOutcome = parseWithBestEngine(input.rawDiffText, input.rawTestOutput);
+    timing.mark("T6");
     const evidence = parseOutcome.result;
     store.setParserEngine({
       engine: parseOutcome.engine,
@@ -310,18 +378,29 @@ export function useHandoffVerification() {
     const claimIds: string[] = [];
 
     try {
-      for (const claim of extraction.claims) {
-        const claimId = await createClaim(db, {
+      /*
+       * One batched write, not N sequential setDocs (optimisation 4).
+       *
+       * Each sequential write is a full round trip, and all of them land inside
+       * the window between the click and the first badge. Batched, they cost one
+       * round trip. The cost is that claims appear together rather than one by
+       * one — accepted here, since verdicts still arrive progressively and that
+       * is where the progression actually tells the user something.
+       */
+      const written = await createClaimsBatch(
+        db,
+        extraction.claims.map((claim) => ({
           handoffId,
           index: claim.index,
           text: claim.text,
           claimType: claim.claimType,
           extractionSource: extraction.inferenceSource,
           evidenceSummary: extraction.evidenceSummary,
-          citedAtomIds: [],
-        });
-        claimIds.push(claimId);
-      }
+          citedAtomIds: [] as string[],
+        }))
+      );
+      claimIds.push(...written);
+      timing.mark("T7");
 
       // Set the count LAST. If it were set first, a claim write landing after
       // it could make classifiedCount === claimCount fire while a claim was
@@ -381,11 +460,36 @@ export function useHandoffVerification() {
       handoffCreatedAt: new Date(startedAt).toISOString(),
     });
 
+    /*
+     * T8 — all classification promises are now in flight.
+     *
+     * `classifyAllClaims` fires every request before awaiting any of them, so
+     * one mark here describes the whole fan-out. Marking per request would make
+     * T8 fire N times, and first-wins would keep the first — which is right, but
+     * only by accident.
+     */
+    timing.mark("T8");
+
+    /*
+     * Verdict marks come from the persistence callback, which is the only place
+     * that knows a verdict has been received AND stored. T9 is "received from
+     * cloud", T10 is "badge rendered" — they are marked separately even though
+     * nothing in this callback can observe a paint, because conflating them
+     * would hide render cost behind network jitter. T10/T12 are marked by the
+     * store subscriber on the first frame after the first/all claims render;
+     * see `markTimingFromStore` below.
+     */
+    let verdictsSeen = 0;
+
     await classifyAllClaims(
       requests,
       atoms,
       { app, modelId: remote.judgement_model_id },
       async (index, outcome) => {
+        verdictsSeen += 1;
+        if (verdictsSeen === 1) timing.mark("T9");
+        if (verdictsSeen === requests.length) timing.mark("T11");
+
         await persistVerdict(
           db,
           handoffId,
@@ -393,12 +497,38 @@ export function useHandoffVerification() {
           index,
           outcome
         );
+
+        /*
+         * T10/T12 — the badge is in the store and the DOM update is scheduled.
+         *
+         * `requestAnimationFrame` runs BEFORE the frame paints but AFTER React
+         * has committed the DOM for it, so the callback's own timestamp is the
+         * closest measurable approximation of "render complete" available to a
+         * web page. This is stated as an approximation rather than sold as an
+         * exact paint time.
+         */
+        scheduleRenderMark(
+          timing,
+          verdictsSeen === 1 ? "T10" : null,
+          verdictsSeen === requests.length ? "T12" : null
+        );
       }
     );
 
     store.finishStep("classifying", `${requests.length} claim(s) classified`);
     store.setStep("complete");
     await safeStatus(db, handoffId, "classified", null);
+
+    /*
+     * The report is emitted here, after the last await, so total time is real.
+     * A run that threw earlier never reaches this line and therefore never
+     * reports — deliberate: a failed run's timings describe an aborted path and
+     * would drag every percentile toward "fast" if they were emitted as normal
+     * runs.
+     */
+    const report = timing.report();
+    logTimingReport(report);
+    emitTiming(report, createAnalyticsTimingSink(app));
 
     return { handoffId };
   }
@@ -419,6 +549,24 @@ async function loadConfig(app: ReturnType<typeof getFirebaseApp>) {
     // stop a verification run.
     return getRemoteConfigValues(app);
   }
+}
+
+/**
+ * Marks a render-time point on the next animation frame.
+ *
+ * Both marks may be requested in the same frame (a one-claim handoff reaches
+ * T10 and T12 together). That is not a bug: with one claim, the first badge IS
+ * the last badge, and forcing them apart would invent a distinction the user
+ * does not experience.
+ */
+function scheduleRenderMark(timing: TimingRecorder, first: "T10" | null, last: "T12" | null): void {
+  if (first === null && last === null) return;
+  const run = () => {
+    if (first) timing.mark(first);
+    if (last) timing.mark(last);
+  };
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+  else run();
 }
 
 async function persistVerdict(

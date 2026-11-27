@@ -111,9 +111,9 @@ docs/                      architecture, strategy, verified facts
 abstracted evidence only, human override, and corrected Markdown export. Phase 2 added no features;
 it made the existing ones survive real input (see `docs/18`).
 
-**Verified:** 490 tests — 462 unit across five packages, 16 end-to-end assertions against the exact
+**Verified:** 522 tests — 494 unit across five packages, 16 end-to-end assertions against the exact
 demo inputs, and 12 Rust unit tests — lint and typecheck clean across six workspaces, production
-build 70.81 kB app JS + 60.25 kB WASM + 6.47 kB CSS gzipped. The Rust parser and the TypeScript
+build 72.71 kB app JS + 59.22 kB WASM + 6.47 kB CSS gzipped. The Rust parser and the TypeScript
 reference agree exactly across 33 fixtures, checked by a parity gate that runs on every build; the
 Firestore rules are verified adversarially, including by mutation testing.
 
@@ -121,6 +121,11 @@ Firestore rules are verified adversarially, including by mutation testing.
 contacted, nothing has been deployed, and no video has been recorded. Those steps need a browser,
 a real project, and Gemini Nano — see `docs/13`–`docs/15` for the runbooks that close the gap, and
 `docs/18` for the precise list of what that leaves untested.
+
+**Not measured:** the Phase 2 latency budgets for anything involving a model call or a paint — time
+to first badge, time to all badges, page load, Firestore write, cloud classification latency. The
+instrumentation exists and runs on every verification; what is missing is a browser and a Firebase
+project. WASM parse is measured and passes (`docs/21` §4–5).
 
 **Not measured:** the Phase 2 prompt-accuracy targets. The scoring harness, the metrics, the
 version files and a 9-handoff annotated dataset all exist and are tested, but the spec requires 20+
@@ -152,6 +157,7 @@ is missing and §7 lists what must be prioritised in Phase 3.
 | `docs/17-phase1-steps14-17.md` | What Steps 14–17 delivered, and what remains untestable here |
 | `docs/19-phase2-connectivity-parser.md` | Offline behaviour, App Check failure modes, and four new parser capabilities — including a size-budget miss and the five parity divergences it caught |
 | `docs/20-phase2-staleness-prompt-refinement.md` | Staleness detection, prompt versioning, the evaluation harness — and the honest boundary: what accuracy could not be measured here, and why |
+| `docs/21-phase2-performance-baseline.md` | The T0–T12 timing framework, six optimisations, the WASM size target it misses and why, and three of six budgets left unmeasured |
 | `docs/18-phase2-hardening.md` | Phase 2: the error taxonomy, nine diff formats, Nano's five failures, hardened Firestore rules with mutation testing, measured performance — and what is still not guaranteed |
 | `scripts/rust-env.sh` | Rust toolchain environment; source before `build:wasm` |
 

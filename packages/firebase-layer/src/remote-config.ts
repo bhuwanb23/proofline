@@ -36,6 +36,31 @@ import { getAppEnv } from "./env";
 const DEV_FETCH_INTERVAL_MS = 0;
 const PROD_FETCH_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
 
+/**
+ * sessionStorage key for the last successfully-fetched values (2.4.3, opt 5).
+ *
+ * sessionStorage, not localStorage, and the choice is load-bearing: the spec's
+ * concern is that a failed fetch on load leaves defaults in place for the whole
+ * SESSION. Local storage would carry a stale prompt version across days, so a
+ * rollback done today would not reach a tab opened tomorrow until its next
+ * successful fetch. Session storage is cleared when the tab closes, which bounds
+ * how stale a cached config can be at exactly the lifetime the spec cares about.
+ */
+const SESSION_CACHE_KEY = "proofline.remoteconfig.v1";
+
+/**
+ * Background re-fetch delay after a failed initial fetch.
+ *
+ * 30 s, not 5 s: the realistic cause of a failed first fetch is that the device
+ * came online a moment ago and the network is not actually usable yet. Retrying
+ * into a captive portal gets a 200 and an HTML page; retrying after the user has
+ * had time to finish authenticating gets a config.
+ */
+const BACKGROUND_RETRY_MS = 30_000;
+
+/** In-flight background retry, so overlapping calls do not stack timers. */
+let backgroundRetry: ReturnType<typeof setTimeout> | null = null;
+
 let rcInstance: RemoteConfig | null = null;
 let lastFetch: RemoteConfigState["lastFetchStatus"] = "no-fetch-yet";
 
@@ -116,6 +141,13 @@ function readValues(rc: RemoteConfig): RemoteConfigValues {
 /**
  * Fetch and activate. Never throws — a config outage must not take the app
  * down, because the defaults are a complete, valid configuration.
+ *
+ * On failure the values are NOT the compiled defaults if this browser has
+ * fetched successfully before: the session cache from that fetch is restored
+ * instead (2.4.3, opt 5). That distinction matters because the compiled default
+ * for `claim_extraction_prompt_version` is a version that may be several
+ * releases old, and a session that silently runs an ancient prompt produces
+ * verdicts nobody can explain from the config they see in the console.
  */
 export async function initRemoteConfig(app: FirebaseApp): Promise<RemoteConfigState> {
   const rc = getRemoteConfigInstance(app);
@@ -123,6 +155,7 @@ export async function initRemoteConfig(app: FirebaseApp): Promise<RemoteConfigSt
   try {
     await fetchAndActivate(rc);
     lastFetch = "success";
+    writeSessionCache(readValues(rc));
   } catch (err) {
     // Throttling is normal in development (interval 0 means every reload
     // fetches). It is not an error worth surfacing as a failure.
@@ -134,11 +167,85 @@ export async function initRemoteConfig(app: FirebaseApp): Promise<RemoteConfigSt
   const status = rc.lastFetchStatus;
   const fetched = status === "success";
 
+  /*
+   * The cache is only consulted when the SDK has nothing activated at all.
+   * A throttled fetch still has the previous activation in place, which is
+   * strictly newer than anything this session wrote — overwriting it with the
+   * cache would be a downgrade dressed as a recovery.
+   */
+  const values = readValues(rc);
+  const cached = fetched ? null : readSessionCache();
+  const effective = cached ?? values;
+
+  /*
+   * The retry is armed only when the fetch actually failed, never on a
+   * throttle. Re-fetching into a throttle interval earns another throttle; the
+   * SDK's own timer is better than ours.
+   */
+  if (!fetched && lastFetch === "failure") scheduleBackgroundRetry(app);
+
   return {
-    values: readValues(rc),
+    values: effective,
     fetched,
     lastFetchStatus: status as RemoteConfigState["lastFetchStatus"],
   };
+}
+
+/**
+ * Retries the fetch once, in the background, after a failed one.
+ *
+ * Deliberately single-shot. A perpetual retry loop against a project that has
+ * Remote Config disabled would produce a request every 30 s for the life of the
+ * tab, which is a worse outcome than running on defaults and is exactly the
+ * behaviour that gets an app rate-limited.
+ */
+function scheduleBackgroundRetry(app: FirebaseApp): void {
+  if (backgroundRetry !== null) return;
+  if (typeof globalThis.setTimeout !== "function") return;
+
+  backgroundRetry = globalThis.setTimeout(() => {
+    backgroundRetry = null;
+    const rc = getRemoteConfigInstance(app);
+    void fetchAndActivate(rc)
+      .then(() => {
+        lastFetch = "success";
+        writeSessionCache(readValues(rc));
+      })
+      .catch(() => {
+        // One attempt is the contract. The next page load gets a fresh one.
+      });
+  }, BACKGROUND_RETRY_MS);
+}
+
+/* ------------------------------------------------------------------ */
+/* Session cache                                                      */
+/* ------------------------------------------------------------------ */
+
+function writeSessionCache(values: RemoteConfigValues): void {
+  try {
+    globalThis.sessionStorage?.setItem(SESSION_CACHE_KEY, JSON.stringify(values));
+  } catch {
+    // Storage can be unavailable (private mode, quota, disabled by policy). A
+    // cache that cannot be written is not an error worth surfacing — the app
+    // works on defaults either way.
+  }
+}
+
+function readSessionCache(): RemoteConfigValues | null {
+  try {
+    const raw = globalThis.sessionStorage?.getItem(SESSION_CACHE_KEY);
+    if (!raw) return null;
+    /*
+     * Validated on read, not trusted. A cached value written by a previous
+     * build can have a shape this build no longer accepts — a key added, a type
+     * changed — and an unvalidated cache is a way for an old deploy to run
+     * inside a new one.
+     */
+    const parsed = RemoteConfigValuesSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -158,11 +265,43 @@ export function getLastFetchStatus(): RemoteConfigState["lastFetchStatus"] {
 export function __resetRemoteConfigForTests(): void {
   rcInstance = null;
   lastFetch = "no-fetch-yet";
+  if (backgroundRetry !== null) {
+    clearTimeout(backgroundRetry);
+    backgroundRetry = null;
+  }
 }
 
 function isThrottle(err: unknown): boolean {
   const code = (err as { code?: string } | null)?.code ?? "";
   return /throttle/i.test(code);
 }
+
+/**
+ * Test seam for the session cache.
+ *
+ * Exposed as functions taking the storage object rather than reading the global:
+ * the decisions under test (write on success, validate on read, survive missing
+ * storage) are pure, and testing them through a real `initRemoteConfig` would
+ * need a live Firebase app for no extra coverage.
+ */
+export const __remoteConfigCacheForTest = {
+  write: (values: RemoteConfigValues, storage: Pick<Storage, "setItem">) => {
+    try {
+      storage.setItem(SESSION_CACHE_KEY, JSON.stringify(values));
+    } catch {
+      // Same policy as writeSessionCache.
+    }
+  },
+  read: (storage: Pick<Storage, "getItem">): RemoteConfigValues | null => {
+    try {
+      const raw = storage.getItem(SESSION_CACHE_KEY);
+      if (!raw) return null;
+      const parsed = RemoteConfigValuesSchema.safeParse(JSON.parse(raw));
+      return parsed.success ? parsed.data : null;
+    } catch {
+      return null;
+    }
+  },
+};
 
 export { getAll };

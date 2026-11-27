@@ -56,6 +56,31 @@ export type {
   BuildVerdictRequestsInput,
 } from "./ai/classification";
 
+/* --- Performance instrumentation (Phase 2.4) --- */
+export {
+  PERFORMANCE_BUDGET_MS,
+  TIMING_INTERVALS,
+  TIMING_MARKS,
+  TimingRecorder,
+  emitTiming,
+  logTimingReport,
+  timingEventParams,
+  timingSummary,
+  timingTable,
+} from "./timing";
+export type {
+  NowFn,
+  RecorderOptions,
+  TimingCondition,
+  TimingInterval,
+  TimingMark,
+  TimingReport,
+  TimingRun,
+  TimingSink,
+} from "./timing";
+
+export { createAnalyticsTimingSink } from "./timing-sink";
+
 /* --- AI: guards + prompts + schemas --- */
 export { guardVerdict, fallbackVerdict, validateCitations } from "./ai/guard";
 export type { GuardedVerdict } from "./ai/guard";

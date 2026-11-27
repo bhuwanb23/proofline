@@ -28,6 +28,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from "firebase/firestore";
 
 /**
@@ -226,9 +227,38 @@ export async function createClaim(
   }
 ): Promise<string> {
   const claimId = claimIdFor(params.handoffId, params.index);
-  const now = new Date().toISOString();
+  await setDoc(
+    doc(db, HANDOFF_COLLECTION, params.handoffId, CLAIMS_SUBCOLLECTION, claimId),
+    claimPayload(params)
+  );
+  return claimId;
+}
 
-  await setDoc(doc(db, HANDOFF_COLLECTION, params.handoffId, CLAIMS_SUBCOLLECTION, claimId), {
+/* ------------------------------------------------------------------ */
+/* Batched claim creation (Phase 2.4.3, optimisation 4)               */
+/* ------------------------------------------------------------------ */
+
+export interface ClaimWritePayload {
+  handoffId: string;
+  index: number;
+  text: string;
+  claimType: ClaimType;
+  extractionSource: InferenceSourceValue;
+  evidenceSummary: string;
+  citedAtomIds: string[];
+}
+
+/**
+ * Builds the exact document payload for one claim.
+ *
+ * Extracted so the single-write path and the batched path cannot drift: a field
+ * added to one and forgotten in the other produces claims that differ depending
+ * on how they were written, which is the kind of bug that only shows up in a
+ * bug report with the word "intermittently" in it.
+ */
+function claimPayload(params: ClaimWritePayload): Record<string, unknown> {
+  const now = new Date().toISOString();
+  return {
     handoffId: params.handoffId,
     index: params.index,
     text: params.text,
@@ -243,9 +273,44 @@ export async function createClaim(
     originalVerdict: null,
     createdAt: now,
     updatedAt: now,
-  });
+  };
+}
 
-  return claimId;
+/**
+ * Writes every extracted claim in ONE round trip.
+ *
+ * N sequential `setDoc` calls cost N round trips; on a 5-claim handoff over a
+ * 4G connection that is several hundred milliseconds of pure latency, all of it
+ * inside the window between the user clicking Verify and the first badge.
+ *
+ * THE TRADEOFF, stated: a batch commits atomically, so claims appear together
+ * rather than one at a time. The spec calls progressive appearance "demo value"
+ * and chooses the batch here. Verdicts are NOT batched — those stay progressive,
+ * because watching verdicts land one by one is the app demonstrating that it is
+ * doing real work, and that part of the tradeoff the spec keeps.
+ *
+ * Returns the claim ids so the caller can address them without recomputing.
+ */
+export async function createClaimsBatch(
+  db: Firestore,
+  claims: ClaimWritePayload[]
+): Promise<string[]> {
+  if (claims.length === 0) return [];
+
+  const batch = writeBatch(db);
+  const ids: string[] = [];
+
+  for (const claim of claims) {
+    const claimId = claimIdFor(claim.handoffId, claim.index);
+    batch.set(
+      doc(db, HANDOFF_COLLECTION, claim.handoffId, CLAIMS_SUBCOLLECTION, claimId),
+      claimPayload(claim)
+    );
+    ids.push(claimId);
+  }
+
+  await batch.commit();
+  return ids;
 }
 
 export function claimIdFor(handoffId: string, index: number): string {

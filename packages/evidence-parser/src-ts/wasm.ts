@@ -172,6 +172,25 @@ export function initWasmParser(): Promise<boolean> {
  * one bad input must not take down the run, and the TS parser is a complete
  * implementation rather than a degraded one.
  */
+/**
+ * Node-only seam for the perf harness (Phase 2.4).
+ *
+ * The browser path resolves the module through `fetch` + `new URL(...)`, neither
+ * of which means anything in Node. Rather than fork the loader, the harness
+ * instantiates the module with `WebAssembly` directly and injects it here, so
+ * both paths parse through the SAME code and the measurement is of the engine
+ * and not of a test double.
+ *
+ * Not exported from the package's public surface: it exists for
+ * `scripts/perf-baseline.ts` and the loader tests.
+ */
+export function __installWasmModuleForTest(mod: WasmModule | null): void {
+  module = mod;
+  status = mod ? "ready" : "unavailable";
+  fallbackReason = mod ? null : "injected as unavailable";
+  initPromise = mod ? Promise.resolve(true) : null;
+}
+
 export function parseWithBestEngine(diffText: string, testOutput: string): ParseOutcome {
   const started = now();
 

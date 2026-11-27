@@ -53,7 +53,7 @@
   },
   "overrides": [
     {
-      "include": ["scripts/eval-prompt.ts"],
+      "include": ["scripts/*.mts", "scripts/*.ts"],
       "linter": {
         "rules": {
           "suspicious": {
