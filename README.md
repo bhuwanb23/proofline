@@ -106,9 +106,21 @@ docs/                      architecture, strategy, verified facts
 
 ## Status
 
-**Phase 1 — Steps 1–2 of 17 complete.** Foundation verified; shared types (Zod schemas with the
-privacy boundary enforced at the type level) and Firebase config + App Check + Auth are built and
-tested. 23 tests passing. No AI calls or evidence parsing yet — those are Steps 5–7.
+**Phase 1 — all 17 steps built. Phase 2 — hardened.** The full flow exists: paste handoff + diff
++ test output, on-device claim extraction, deterministic evidence parsing, cloud verdicts on
+abstracted evidence only, human override, and corrected Markdown export. Phase 2 added no features;
+it made the existing ones survive real input (see `docs/18`).
+
+**Verified:** 350 tests — 334 unit across five packages plus 16 end-to-end assertions against the
+exact demo inputs — lint and typecheck clean across six workspaces, production build
+63.72 kB app JS + 44.67 kB WASM + 6.43 kB CSS gzipped. The Rust parser is 1.3–4.2× faster than the
+TypeScript reference and byte-identical to it across 23 fixtures; the Firestore rules are verified
+adversarially, including by mutation testing.
+
+**Not verified:** no page has been rendered, no AI call has executed, no Firebase project has been
+contacted, nothing has been deployed, and no video has been recorded. Those steps need a browser,
+a real project, and Gemini Nano — see `docs/13`–`docs/15` for the runbooks that close the gap, and
+`docs/18` for the precise list of what that leaves untested.
 
 ## Docs
 
@@ -126,6 +138,14 @@ tested. 23 tests passing. No AI calls or evidence parsing yet — those are Step
 | `docs/09-phase1-steps3-4.md` | Phase 1 Steps 3–4: Remote Config API traps, budget decision tree, four bugs found by tests |
 | `docs/10-phase1-steps6-7.md` | Phase 1 Steps 6–7: both AI stages, dead model IDs, the guards |
 | `docs/11-phase1-steps4-5-8-9-10.md` | Phase 1 Steps 4, 5, 8, 9, 10 — closes the Phase 1 build |
+| `docs/12-phase1-steps11-12-13.md` | Phase 1 Steps 11–13: results UI, evidence drawer, override, the missing-CSS bug |
+| `docs/13-step14-integration-test.md` | Step 14: what the 16 assertions prove, the 30-box manual walkthrough, the five most likely failures |
+| `docs/14-step15-deployment.md` | Step 15: deploy runbook, the missing-`functions`-block bug, the App Check trap |
+| `docs/15-step16-video-script.md` | Step 16: shot-by-shot script to 2:50, and the six things that void a submission |
+| `docs/16-step17-submission.md` | Step 17: paste-ready Devpost text, pre-existing-code disclosure, final checklist |
+| `docs/17-phase1-steps14-17.md` | What Steps 14–17 delivered, and what remains untestable here |
+| `docs/18-phase2-hardening.md` | Phase 2: the error taxonomy, nine diff formats, Nano's five failures, hardened Firestore rules with mutation testing, measured performance — and what is still not guaranteed |
+| `scripts/rust-env.sh` | Rust toolchain environment; source before `build:wasm` |
 
 ## License
 

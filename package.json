@@ -21,10 +21,12 @@
     "deploy:hosting": "pnpm build && firebase deploy --only hosting",
     "deploy:rules": "firebase deploy --only firestore:rules,firestore:indexes",
     "deploy:rc": "firebase deploy --only remoteconfig",
-    "test:rust": "pnpm --filter @proofline/evidence-parser test:rust"
+    "test:rust": "pnpm --filter @proofline/evidence-parser test:rust",
+    "test:e2e": "vitest run --config vitest.config.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "vitest": "^5.1.2"
   }
 }

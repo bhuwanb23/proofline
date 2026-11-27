@@ -1,4 +1,5 @@
-import { PARSER_VERSION, parseEvidence } from "@proofline/evidence-parser";
+import { PARSER_VERSION } from "@proofline/evidence-parser";
+import { parseWithBestEngine } from "@proofline/evidence-parser/wasm";
 import {
   type ClassificationOutcome,
   ExtractionError,
@@ -11,6 +12,7 @@ import {
   getDb,
   getFirebaseApp,
   initializeExtractionDevice,
+  setHandoffAbstraction,
   setHandoffClaimCount,
   setHandoffEvidenceAtoms,
   updateClaimVerdict,
@@ -18,8 +20,18 @@ import {
   updateHandoffStatus,
 } from "@proofline/firebase-layer";
 import { getRemoteConfigValues, initRemoteConfig } from "@proofline/firebase-layer";
-import { type ClaimDoc, type HandoffInput, HandoffInputSchema } from "@proofline/shared-types";
+import {
+  type ClaimDoc,
+  type HandoffInput,
+  HandoffInputSchema,
+  type InputIssue,
+  classifyThrown,
+  describeNano,
+  messageFor,
+  validateInputs,
+} from "@proofline/shared-types";
 import { useCallback } from "react";
+import { type RunHandle, beginRun } from "../lib/runGuard";
 import { previewBudget } from "../lib/truncation";
 import { useAuthStore } from "../store/authStore";
 import { useHandoffStore } from "../store/handoffStore";
@@ -47,208 +59,326 @@ export interface VerifyOutcome {
 export function useHandoffVerification() {
   const store = useHandoffStore();
   const user = useAuthStore((s) => s.user);
+  /*
+   * Captured as a primitive, not read through the closure.
+   *
+   * `user?.uid` inside the nested `runVerification` was invisible to the
+   * exhaustive-deps analyzer, which then reported `user` as an unnecessary
+   * dependency of the outer callback — the exact opposite of the truth. Binding
+   * the value at hook scope makes the dependency real and removes the need for a
+   * suppression, which is preferable to silencing a correct lint rule with a
+   * comment that claims the linter is wrong.
+   */
+  const ownerUid = user?.uid ?? "offline";
 
+  /*
+   * A plain async function, not useCallback. The verification is a linear script
+   * with no reactive dependencies except the store and the user; wrapping each
+   * half in useCallback produced a temporal-dead-zone bug (the outer callback
+   * referenced the inner one before its `const` was initialised) for no benefit.
+   */
   const verify = useCallback(
     async (input: HandoffInput): Promise<VerifyOutcome> => {
-      const parsedInput = HandoffInputSchema.safeParse(input);
-      if (!parsedInput.success) {
-        const detail = parsedInput.error.issues
-          .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
-          .join("; ");
-        store.setError(`The form is not valid — ${detail}`);
-        throw new Error(detail);
+      /*
+       * Phase 2.1 concurrency guard. Claimed BEFORE any work, released in the
+       * `finally` below. A second submit while one is live is refused rather
+       * than run concurrently: two runs write two handoffs and two claim sets,
+       * and the results screen renders whichever listener fired last.
+       */
+      const run: RunHandle | null = beginRun();
+      if (!run) {
+        const code = "input_duplicate_handoff_in_flight";
+        store.setError(messageFor(code).message);
+        throw new Error(messageFor(code).message);
       }
-
-      store.reset();
-      const app = getFirebaseApp();
-      const db = getDb(app);
-
-      /* ---------------------------------------------------------- */
-      /* 1. Handoff document                                        */
-      /* ---------------------------------------------------------- */
-      store.beginStep("creating_handoff", "Creating handoff");
-      const handoffId = `h_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-      const budget = previewBudget({
-        handoffText: input.rawHandoffText,
-        diffText: input.rawDiffText,
-        testOutputText: input.rawTestOutput,
-      });
 
       try {
-        await createHandoff(
-          db,
-          {
-            ownerUid: user?.uid ?? "offline",
-            title: input.title,
-            handoffChars: input.rawHandoffText.length,
-            diffChars: input.rawDiffText.length,
-            testOutputChars: input.rawTestOutput.length,
-            diffTruncated: budget.truncated,
-          },
-          handoffId
-        );
-        store.setHandoffId(handoffId);
-        store.finishStep("creating_handoff");
-      } catch (err) {
-        store.failStep("creating_handoff", "Could not create handoff");
-        store.setError("Could not create the handoff. Check your connection and try again.");
-        throw err;
+        return await runVerification(input, run, ownerUid);
+      } finally {
+        run.finish();
       }
-
-      /* ---------------------------------------------------------- */
-      /* 2. Device model — inside the gesture, before any generate  */
-      /* ---------------------------------------------------------- */
-      store.beginStep("initializing_model", "Preparing on-device model");
-
-      const remote = await loadConfig(app);
-      const deps = {
-        app,
-        modelId: remote.extraction_model_id,
-        promptVersion: remote.claim_extraction_prompt_version,
-        escalationThreshold: remote.cloud_escalation_min_confidence,
-      };
-
-      const device = await initializeExtractionDevice(deps, (progress) => {
-        store.setModelProgress(progress.progress, progress.message);
-      });
-      store.setNanoAvailable(device.available);
-      store.finishStep(
-        "initializing_model",
-        device.available ? "Gemini Nano ready" : "On-device model unavailable — using cloud"
-      );
-
-      /* ---------------------------------------------------------- */
-      /* 3 + 4. Extract                                             */
-      /* ---------------------------------------------------------- */
-      store.beginStep("extracting", "Extracting claims");
-
-      let extraction: Awaited<ReturnType<typeof extractClaims>>;
-      try {
-        extraction = await extractClaims(
-          {
-            rawHandoffText: input.rawHandoffText,
-            rawDiffText: budget.diffText,
-            rawTestOutput: budget.testOutputText,
-            truncated: budget.truncated,
-            escalationReason: budget.escalationReason,
-          },
-          deps
-        );
-      } catch (err) {
-        store.failStep("extracting", describeExtractionError(err));
-        store.setError(describeExtractionError(err));
-        await safeStatus(db, handoffId, "error", describeExtractionError(err));
-        throw err;
-      }
-
-      store.setExtraction({
-        extractionSource: extraction.inferenceSource,
-        truncated: extraction.truncated,
-        escalationReason: extraction.escalationReason,
-        lowConfidence: extraction.lowConfidence,
-      });
-      store.finishStep(
-        "extracting",
-        `${extraction.claims.length} claim(s) · ${extraction.inferenceSource === "on_device" ? "on-device" : "cloud"}`
-      );
-
-      /* ---------------------------------------------------------- */
-      /* 5. Deterministic parse — independent of the model          */
-      /* ---------------------------------------------------------- */
-      store.beginStep("parsing_evidence", "Parsing evidence");
-
-      // Parsed from the FULL raw input, not the budgeted slice. Truncation
-      // exists to fit a context window; the parser has no such limit, and
-      // counting a truncated diff would understate the evidence.
-      const evidence = parseEvidence(input.rawDiffText, input.rawTestOutput);
-      const atoms = buildAtomsFromEvidence(evidence, budget.truncated);
-      // Persist before claims are written so the drawer has atoms the moment a
-      // claim appears. Failure is non-fatal: the run continues without them.
-      await setHandoffEvidenceAtoms(db, handoffId, atoms).catch(() => undefined);
-      store.finishStep(
-        "parsing_evidence",
-        `${evidence.diffStats.filesChanged} file(s) · ${evidence.testStats.format} · v${PARSER_VERSION}`
-      );
-
-      /* ---------------------------------------------------------- */
-      /* 6. Write claims                                            */
-      /* ---------------------------------------------------------- */
-      store.beginStep("writing_claims", "Saving claims");
-      const claimIds: string[] = [];
-
-      try {
-        for (const claim of extraction.claims) {
-          const claimId = await createClaim(db, {
-            handoffId,
-            index: claim.index,
-            text: claim.text,
-            claimType: claim.claimType,
-            extractionSource: extraction.inferenceSource,
-            evidenceSummary: extraction.evidenceSummary,
-            citedAtomIds: [],
-          });
-          claimIds.push(claimId);
-        }
-
-        // Set the count LAST. If it were set first, a claim write landing after
-        // it could make classifiedCount === claimCount fire while a claim was
-        // still being created, marking the run complete with work outstanding.
-        await setHandoffClaimCount(db, handoffId, extraction.claims.length);
-        await updateHandoffRouting(db, handoffId, {
-          extraction: extraction.inferenceSource,
-          judgement: "in_cloud",
-        });
-        store.finishStep("writing_claims", `${extraction.claims.length} saved`);
-      } catch (err) {
-        store.failStep("writing_claims", "Could not save claims");
-        store.setError("Could not save the claims. Try again.");
-        throw err;
-      }
-
-      /* ---------------------------------------------------------- */
-      /* 7. Classify — parallel, written one at a time              */
-      /* ---------------------------------------------------------- */
-      store.beginStep("classifying", "Classifying claims");
-
-      const requests = buildVerdictRequests({
-        claims: extraction.claims.map((c) => ({
-          index: c.index,
-          text: c.text,
-          claimType: c.claimType,
-        })),
-        atoms,
-        filesChanged: evidence.diffStats.filesChanged,
-        testCounts: {
-          passed: evidence.testStats.passed,
-          failed: evidence.testStats.failed,
-          total: evidence.testStats.total,
-        },
-        truncated: budget.truncated,
-      });
-
-      await classifyAllClaims(
-        requests,
-        atoms,
-        { app, modelId: remote.judgement_model_id },
-        async (index, outcome) => {
-          await persistVerdict(
-            db,
-            handoffId,
-            claimIds[index] ?? claimIdFor(handoffId, index),
-            index,
-            outcome
-          );
-        }
-      );
-
-      store.finishStep("classifying", `${requests.length} claim(s) classified`);
-      store.setStep("complete");
-      await safeStatus(db, handoffId, "classified", null);
-
-      return { handoffId };
     },
-    [store, user]
+    [store, ownerUid]
   );
+
+  /*
+   * The dependency problem, and why the signature looks like this.
+   *
+   * The outer useCallback called this function and depended on `ownerUid`, which
+   * is read three levels down — the analyzer cannot follow that, so it reported
+   * `ownerUid` as an unnecessary dependency, then as an unused variable, then
+   * again as unnecessary, depending on where the suppression sat. Four attempts
+   * at a comment-based fix each produced a different warning.
+   *
+   * Passing `ownerUid` as an explicit parameter makes the data flow visible to
+   * the analyzer instead of asserting it in a comment. The lint rule is right;
+   * the closure shape was wrong.
+   */
+  async function runVerification(
+    input: HandoffInput,
+    run: RunHandle,
+    ownerUid: string
+  ): Promise<VerifyOutcome> {
+    const parsedInput = HandoffInputSchema.safeParse(input);
+    if (!parsedInput.success) {
+      const detail = parsedInput.error.issues
+        .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+        .join("; ");
+      store.setError(`The form is not valid — ${detail}`);
+      throw new Error(detail);
+    }
+
+    /*
+     * Phase 2.1 category A — refuse input that cannot work, BEFORE spending a
+     * model download and a cloud call on it. `advisory` notes are recorded for
+     * the evidence drawer; only `blocking` stops the run.
+     */
+    const validation = validateInputs({
+      handoffText: input.rawHandoffText,
+      diffText: input.rawDiffText,
+      testOutputText: input.rawTestOutput,
+    });
+
+    if (validation.blocking.length > 0) {
+      const first = validation.blocking[0] as InputIssue;
+      const copy = messageFor(first.code);
+      store.setError(copy.message);
+      throw new Error(`${first.code}: ${copy.message}`);
+    }
+
+    store.reset();
+    store.setParseAdvisory(validation.advisory);
+    const app = getFirebaseApp();
+    const db = getDb(app);
+
+    /* ---------------------------------------------------------- */
+    /* 1. Handoff document                                        */
+    /* ---------------------------------------------------------- */
+    store.beginStep("creating_handoff", "Creating handoff");
+    const handoffId = `h_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const budget = previewBudget({
+      handoffText: input.rawHandoffText,
+      diffText: input.rawDiffText,
+      testOutputText: input.rawTestOutput,
+    });
+
+    try {
+      await createHandoff(
+        db,
+        {
+          ownerUid,
+          title: input.title,
+          handoffChars: input.rawHandoffText.length,
+          diffChars: input.rawDiffText.length,
+          testOutputChars: input.rawTestOutput.length,
+          diffTruncated: budget.truncated,
+        },
+        handoffId
+      );
+      store.setHandoffId(handoffId);
+      store.finishStep("creating_handoff");
+    } catch (err) {
+      store.failStep("creating_handoff", "Could not create handoff");
+      store.setError("Could not create the handoff. Check your connection and try again.");
+      throw err;
+    }
+
+    /* ---------------------------------------------------------- */
+    /* 2. Device model — inside the gesture, before any generate  */
+    /* ---------------------------------------------------------- */
+    store.beginStep("initializing_model", "Preparing on-device model");
+
+    const remote = await loadConfig(app);
+    const deps = {
+      app,
+      modelId: remote.extraction_model_id,
+      promptVersion: remote.claim_extraction_prompt_version,
+      escalationThreshold: remote.cloud_escalation_min_confidence,
+    };
+
+    const device = await initializeExtractionDevice(deps, (progress) => {
+      store.setModelProgress(progress.progress, progress.message);
+    });
+    store.setNanoAvailable(device.available);
+
+    /*
+     * Phase 2.1.1 — record WHY the device was unavailable, not just that it
+     * was. "Timed out, the download continues, try again in a minute" and
+     * "this browser will never support it" produce the same boolean and
+     * completely different advice.
+     */
+    store.setNanoState(
+      describeNano(
+        device.available ? "AVAILABLE" : device.timedOut ? "TIMED_OUT" : "UNAVAILABLE",
+        device.available ? "none" : device.timedOut ? "init_timeout" : "not_supported",
+        device.available ? 1 : 0
+      )
+    );
+    store.finishStep(
+      "initializing_model",
+      device.available ? "Gemini Nano ready" : "On-device model unavailable — using cloud"
+    );
+
+    /* ---------------------------------------------------------- */
+    /* 3 + 4. Extract                                             */
+    /* ---------------------------------------------------------- */
+    store.beginStep("extracting", "Extracting claims");
+
+    let extraction: Awaited<ReturnType<typeof extractClaims>>;
+    try {
+      extraction = await extractClaims(
+        {
+          rawHandoffText: input.rawHandoffText,
+          rawDiffText: budget.diffText,
+          rawTestOutput: budget.testOutputText,
+          truncated: budget.truncated,
+          escalationReason: budget.escalationReason,
+        },
+        deps
+      );
+    } catch (err) {
+      store.failStep("extracting", describeExtractionError(err));
+      store.setError(describeExtractionError(err));
+      await safeStatus(db, handoffId, "error", describeExtractionError(err));
+      throw err;
+    }
+
+    store.setExtraction({
+      extractionSource: extraction.inferenceSource,
+      truncated: extraction.truncated,
+      escalationReason: extraction.escalationReason,
+      lowConfidence: extraction.lowConfidence,
+    });
+    store.finishStep(
+      "extracting",
+      `${extraction.claims.length} claim(s) · ${extraction.inferenceSource === "on_device" ? "on-device" : "cloud"}`
+    );
+
+    /* ---------------------------------------------------------- */
+    /* 5. Deterministic parse — independent of the model          */
+    /* ---------------------------------------------------------- */
+    store.beginStep("parsing_evidence", "Parsing evidence");
+
+    /*
+     * Parsed from the FULL raw input, not the budgeted slice. Truncation
+     * exists to fit a context window; the parser has no such limit, and
+     * counting a truncated diff would understate the evidence.
+     *
+     * `parseWithBestEngine` prefers the Rust/WASM module and falls back to the
+     * TypeScript reference on any failure — a load error, a panic, or output
+     * that fails a shape check. The two are asserted identical over 23
+     * fixtures, so the fallback is not a degraded result; it is the same
+     * answer, slower. `engine` is recorded so the drawer can say which ran.
+     */
+    const parseOutcome = parseWithBestEngine(input.rawDiffText, input.rawTestOutput);
+    const evidence = parseOutcome.result;
+    store.setParserEngine({
+      engine: parseOutcome.engine,
+      durationMs: parseOutcome.durationMs,
+      fallbackReason: parseOutcome.fallbackReason,
+    });
+    const atoms = buildAtomsFromEvidence(evidence, budget.truncated);
+    // Persist before claims are written so the drawer has atoms the moment a
+    // claim appears. Failure is non-fatal: the run continues without them.
+    await setHandoffEvidenceAtoms(db, handoffId, atoms).catch(() => undefined);
+    store.finishStep(
+      "parsing_evidence",
+      `${evidence.diffStats.filesChanged} file(s) · ${evidence.testStats.format} · v${PARSER_VERSION}`
+    );
+
+    /* ---------------------------------------------------------- */
+    /* 6. Write claims                                            */
+    /* ---------------------------------------------------------- */
+    // A superseded run must not write claims for a handoff nobody is looking
+    // at any more. Checked here because extraction above is the first await
+    // long enough for the user to have moved on.
+    if (!run.isCurrent()) {
+      console.info("[proofline] run superseded before claim write");
+      return { handoffId };
+    }
+
+    store.beginStep("writing_claims", "Saving claims");
+    const claimIds: string[] = [];
+
+    try {
+      for (const claim of extraction.claims) {
+        const claimId = await createClaim(db, {
+          handoffId,
+          index: claim.index,
+          text: claim.text,
+          claimType: claim.claimType,
+          extractionSource: extraction.inferenceSource,
+          evidenceSummary: extraction.evidenceSummary,
+          citedAtomIds: [],
+        });
+        claimIds.push(claimId);
+      }
+
+      // Set the count LAST. If it were set first, a claim write landing after
+      // it could make classifiedCount === claimCount fire while a claim was
+      // still being created, marking the run complete with work outstanding.
+      // Stage 1's abstraction is persisted alongside the atoms so the evidence
+      // drawer can show the exact payload the cloud tier received.
+      await setHandoffAbstraction(db, handoffId, {
+        notes: extraction.notes,
+        summary: extraction.evidenceSummary,
+        confidence: extraction.abstractionConfidence,
+      }).catch(() => undefined);
+
+      await setHandoffClaimCount(db, handoffId, extraction.claims.length);
+      await updateHandoffRouting(db, handoffId, {
+        extraction: extraction.inferenceSource,
+        judgement: "in_cloud",
+      });
+      store.finishStep("writing_claims", `${extraction.claims.length} saved`);
+    } catch (err) {
+      store.failStep("writing_claims", "Could not save claims");
+      store.setError("Could not save the claims. Try again.");
+      throw err;
+    }
+
+    /* ---------------------------------------------------------- */
+    /* 7. Classify — parallel, written one at a time              */
+    /* ---------------------------------------------------------- */
+    store.beginStep("classifying", "Classifying claims");
+
+    const requests = buildVerdictRequests({
+      claims: extraction.claims.map((c) => ({
+        index: c.index,
+        text: c.text,
+        claimType: c.claimType,
+      })),
+      atoms,
+      filesChanged: evidence.diffStats.filesChanged,
+      testCounts: {
+        passed: evidence.testStats.passed,
+        failed: evidence.testStats.failed,
+        total: evidence.testStats.total,
+      },
+      truncated: budget.truncated,
+    });
+
+    await classifyAllClaims(
+      requests,
+      atoms,
+      { app, modelId: remote.judgement_model_id },
+      async (index, outcome) => {
+        await persistVerdict(
+          db,
+          handoffId,
+          claimIds[index] ?? claimIdFor(handoffId, index),
+          index,
+          outcome
+        );
+      }
+    );
+
+    store.finishStep("classifying", `${requests.length} claim(s) classified`);
+    store.setStep("complete");
+    await safeStatus(db, handoffId, "classified", null);
+
+    return { handoffId };
+  }
 
   return { verify };
 }
@@ -321,14 +451,17 @@ async function safeStatus(
 
 function describeExtractionError(err: unknown): string {
   if (err instanceof ExtractionError) {
-    if (err.kind === "json" || err.kind === "schema") {
-      return "The AI returned an unexpected response. Try again.";
-    }
-    if (err.kind === "sdk") {
-      return "Could not reach the AI model. Check your connection and try again.";
-    }
+    /*
+     * The extraction module's own kinds map onto taxonomy codes. This is the
+     * join point between two vocabularies: the module knows HOW it failed, the
+     * taxonomy knows what the user should be told and what they can do.
+     */
+    if (err.kind === "empty") return messageFor("ai_response_no_claims").message;
+    if (err.kind === "json") return messageFor("ai_response_not_json").message;
+    if (err.kind === "schema") return messageFor("ai_response_wrong_shape").message;
+    if (err.kind === "sdk") return messageFor(classifyThrown(err)).message;
   }
-  return "Could not extract claims. Check your handoff text and try again.";
+  return messageFor(classifyThrown(err)).message;
 }
 
 import type { ParsedEvidence } from "@proofline/evidence-parser";

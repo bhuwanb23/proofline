@@ -1,6 +1,7 @@
 import { Navigate, createBrowserRouter } from "react-router-dom";
 import { AuthGuard } from "./components/layout/AuthGuard";
 import { AuthScreen } from "./screens/AuthScreen";
+import { DiagnosticsScreen } from "./screens/DiagnosticsScreen";
 import { ExportScreen } from "./screens/ExportScreen";
 import { HomeScreen } from "./screens/HomeScreen";
 import { VerifyScreen } from "./screens/VerifyScreen";
@@ -12,5 +13,6 @@ export const router = createBrowserRouter([
   { path: "/verify/:handoffId", element: guarded(<VerifyScreen />) },
   { path: "/export/:handoffId", element: guarded(<ExportScreen />) },
   { path: "/auth", element: <AuthScreen /> },
+  { path: "/diagnostics", element: <DiagnosticsScreen /> },
   { path: "*", element: <Navigate to="/" replace /> },
 ]);

@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
@@ -17,12 +18,20 @@ import { defineConfig } from "vite";
 const pkg = (p: string) => fileURLToPath(new URL(`../../packages/${p}/src`, import.meta.url));
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
       "@proofline/shared-types": pkg("shared-types"),
       "@proofline/firebase-layer": pkg("firebase-layer"),
       "@proofline/ui": pkg("ui"),
+      // Subpath aliases MUST come before the bare one: Vite's alias matcher is
+      // substring-based and first-match-wins, so `@proofline/evidence-parser`
+      // was swallowing `@proofline/evidence-parser/wasm` and resolving it as
+      // `parse.ts/wasm` (ENOTDIR) — a failure that only appears in `vite build`,
+      // never in tsc or vitest, because neither uses this resolver.
+      "@proofline/evidence-parser/wasm": fileURLToPath(
+        new URL("../../packages/evidence-parser/src-ts/wasm.ts", import.meta.url)
+      ),
       "@proofline/evidence-parser": fileURLToPath(
         new URL("../../packages/evidence-parser/src-ts/parse.ts", import.meta.url)
       ),

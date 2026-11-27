@@ -1,29 +1,76 @@
-:root {
-  color-scheme: dark;
-  --bg: #0b0f19;
-  --panel: #121826;
-  --line: #1f2937;
-  --text: #f4f6fb;
-  --muted: #8b96ab;
-  --accent: #3ddc97;
-  --warn: #f5a524;
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+@import "tailwindcss";
+
+/*
+ * Tailwind 4 — CSS-first configuration.
+ *
+ * There is no tailwind.config.js in v4. Theme values live in `@theme` blocks
+ * here, and content detection is automatic: the Vite plugin scans the source
+ * tree for class names, including files reached through the workspace aliases
+ * in vite.config.ts.
+ *
+ * `@source` is declared explicitly for the packages the app imports by alias.
+ * Automatic detection follows module resolution, and symlinked workspace
+ * packages are exactly the case where it is worth being explicit — a silently
+ * missing source path produces a UI where half the classes work, which is far
+ * harder to diagnose than a UI where none do.
+ */
+@source "../../../packages/ui/src";
+@source "../../src";
+
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
 }
 
-* {
-  box-sizing: border-box;
-}
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
 
-html,
-body {
-  margin: 0;
-  padding: 0;
-  background: var(--bg);
-  color: var(--text);
-  -webkit-font-smoothing: antialiased;
-}
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
 
-code {
-  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
-  font-size: 0.9em;
+  body {
+    margin: 0;
+    background-color: var(--color-slate-950);
+    color: var(--color-slate-100);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Native <dialog> needs an explicit reset: browsers centre it with default
+     margins, which fights the drawer's right-aligned full-height layout. */
+  dialog {
+    margin: 0;
+  }
+
+  dialog::backdrop {
+    background-color: rgb(2 6 23 / 0.7);
+  }
+
+  ::selection {
+    background-color: color-mix(in oklab, var(--color-sky-500) 35%, transparent);
+  }
+
+  /* Keyboard focus must always be visible; several components suppress the
+     default ring for mouse users, which is fine only if the focus-visible
+     fallback survives. */
+  :focus-visible {
+    outline: 2px solid var(--color-sky-400);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
 }

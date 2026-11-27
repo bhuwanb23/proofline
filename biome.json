@@ -39,6 +39,16 @@
     }
   },
   "files": {
-    "ignore": ["node_modules", "dist", "pkg", ".firebase", "**/pkg", "**/*.wasm"]
+    "ignore": [
+      "node_modules",
+      "dist",
+      "pkg",
+      ".firebase",
+      "**/pkg",
+      "**/*.wasm",
+      "functions/lib",
+      "functions/lib/**",
+      "coverage"
+    ]
   }
 }

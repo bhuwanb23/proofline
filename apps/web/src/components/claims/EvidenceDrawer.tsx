@@ -1,60 +1,122 @@
-import type { ClaimDoc, Verdict } from "@proofline/shared-types";
+import type { ClaimDoc, EvidenceAtom, Verdict } from "@proofline/shared-types";
 import { VERDICTS } from "@proofline/shared-types";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useUiStore } from "../../store/uiStore";
-import { SourceBadge } from "./SourceBadge";
+import { ProvenanceBadge } from "./SourceBadge";
 import { VerdictBadge } from "./VerdictBadge";
 
 /**
  * Evidence drawer.
  *
- * The claims list tells you what the model concluded. This panel is where the
- * conclusion is justified: the exact evidence statements the deterministic
- * parser produced, which of them the juror cited, and one click to disagree.
+ * The three-section split is the most important design decision in this
+ * component, and it is worth being explicit about why. Each panel answers a
+ * different question, and together they make the three-layer architecture
+ * legible in one view:
  *
- * The override sits here rather than on the card because a human should have to
- * look at the evidence before changing a verdict — the whole product exists to
- * stop verdicts being asserted without evidence.
+ *   VERDICT        — what the cloud model concluded, and its one-sentence reason
+ *   ABSTRACTED     — the exact payload the cloud tier received (privacy boundary)
+ *   DETERMINISTIC  — numbers minted by the parser from the raw input (no AI)
+ *
+ * Three panels, three provenance badges. A judge can check the privacy claim by
+ * reading the middle panel, and the "evidence is never invented" claim by
+ * reading the bottom one — instead of taking either on faith.
  */
 export function EvidenceDrawer({
   claim,
   atoms,
+  abstraction,
+  diagnostics,
   onOverride,
 }: {
-  claim: ClaimDoc | null;
-  atoms: { id: string; statement: string; kind: string }[];
-  onOverride: (claimId: string, verdict: Verdict) => Promise<void> | void;
+  claim: ClaimDoc;
+  atoms: EvidenceAtom[];
+  abstraction: {
+    notes: { claimIndexes: number[]; kind: string; statement: string }[];
+    summary: string;
+    confidence: number;
+  };
+  /**
+   * Phase 2.1 — how this run degraded, if it did.
+   *
+   * Every field here is optional and every one is only rendered when it is
+   * actually saying something. The rule from the spec: a degraded run still
+   * completes, and the reason it is degraded is visible in the drawer rather
+   * than buried in a console.
+   */
+  diagnostics?: {
+    /** Which parser produced the counts, and why the WASM one was skipped. */
+    parserEngine: {
+      engine: "wasm" | "typescript";
+      durationMs: number;
+      fallbackReason: string | null;
+    } | null;
+    /** The device story: downloaded, timed out, unsupported, or by choice. */
+    nano: { state: string; label: string; detail: string | null } | null;
+    /** Advisory input notes raised before the run started. */
+    advisories: { code: string; message: string; detail: string | null }[];
+  };
+  onOverride: (claimId: string, verdict: Verdict, reason: string) => Promise<void> | void;
 }) {
-  const open = useUiStore((s) => s.drawerOpen);
   const closeDrawer = useUiStore((s) => s.closeDrawer);
   const ref = useRef<HTMLDialogElement>(null);
 
-  /* Native <dialog>: Esc closes, focus is trapped, the page behind is inert. */
+  const [draftVerdict, setDraftVerdict] = useState<Verdict | null>(null);
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  /* Native <dialog>: Esc closes, focus is trapped, background is inert. */
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    if (open && claim && !el.open) el.showModal();
-    if ((!open || !claim) && el.open) el.close();
-  }, [open, claim]);
+    if (!el.open) el.showModal();
+  }, []);
 
-  if (!claim) return null;
+  // Reset the override form when the drawer is pointed at a different claim.
+  // Biome is right that `claim.id` is the only thing that should retrigger this,
+  // but React's lint cannot see that the setters are stable — the id is the
+  // intended dependency and removing it would leak a draft verdict from one
+  // claim onto the next.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: intentional
+  useEffect(() => {
+    setDraftVerdict(null);
+    setReason("");
+    setSaved(false);
+  }, [claim.id]);
 
   const cited = new Set(claim.citedAtomIds);
-  const relevant = atoms.filter(
-    (atom) => cited.has(atom.id) || atom.kind.startsWith("test") || atom.kind.startsWith("diff")
+  const deterministic = atoms.filter(
+    (a) => !a.kind.startsWith("probe") && !a.id.startsWith("parse_")
   );
+  const claimNotes = abstraction.notes.filter((note) =>
+    note.claimIndexes.includes(indexOfClaim(claim))
+  );
+
+  const handleSave = async () => {
+    if (!draftVerdict) return;
+    setSaving(true);
+    try {
+      await onOverride(claim.id, draftVerdict, reason);
+      setSaved(true);
+      // Close on success so the list behind is visibly updated — the animation
+      // on the badge is the confirmation, not a toast.
+      setTimeout(closeDrawer, 320);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <dialog
       ref={ref}
-      aria-label="Evidence for this claim"
+      aria-label={`Evidence for the claim: ${claim.text}`}
       onClose={closeDrawer}
-      className="m-0 ml-auto h-full max-h-none w-full max-w-md overflow-y-auto border-l border-white/10 bg-slate-900 p-6 text-slate-300 backdrop:bg-slate-950/60 backdrop:backdrop-blur-sm"
+      className="ml-auto h-full max-h-none w-full max-w-lg overflow-y-auto border-l border-white/10 bg-slate-900 p-6 text-slate-300"
     >
-      <div className="mb-5 flex items-start justify-between gap-3">
-        <div>
+      <header className="mb-5 flex items-start justify-between gap-3">
+        <div className="min-w-0">
           <p className="text-[11px] uppercase tracking-wide text-slate-500">Evidence</p>
-          <h2 className="mt-1 text-sm leading-relaxed text-slate-200">
+          <h2 className="mt-1 text-sm leading-relaxed text-slate-100">
             &ldquo;{claim.text}&rdquo;
           </h2>
         </div>
@@ -62,89 +124,281 @@ export function EvidenceDrawer({
           type="button"
           onClick={closeDrawer}
           aria-label="Close evidence panel"
-          className="rounded-md px-2 py-1 text-slate-400 ring-1 ring-white/10 hover:bg-white/5"
+          className="shrink-0 rounded-md px-2 py-1 text-slate-400 ring-1 ring-white/10 hover:bg-white/5"
         >
           ✕
         </button>
-      </div>
+      </header>
 
-      <div className="mb-5 flex flex-wrap items-center gap-2">
-        {claim.verdict ? <VerdictBadge verdict={claim.verdict} /> : null}
-        <SourceBadge source={claim.extractionSource} stage="extraction" />
-        <span className="rounded-full bg-white/5 px-2.5 py-1 text-xs text-slate-400 ring-1 ring-white/10">
-          Judged in cloud
-        </span>
-      </div>
-
-      <section className="mb-5">
-        <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-slate-500">
-          Why this verdict
-        </h3>
-        <p className="rounded-lg bg-white/5 p-3 text-sm leading-relaxed text-slate-300">
-          {claim.verdictReasoning}
-        </p>
-        {claim.humanCorrected && claim.originalVerdict ? (
-          <p className="mt-2 text-[11px] text-amber-300/80">
-            Originally {claim.originalVerdict.toLowerCase()} — changed by you.
-          </p>
-        ) : null}
-      </section>
-
-      <section className="mb-6">
-        <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-slate-500">
-          Evidence from the parser
-        </h3>
-        <p className="mb-2 text-[11px] leading-relaxed text-slate-500">
-          Every line below was produced by deterministic code reading your inputs. The model can
-          cite these but cannot create them.
-        </p>
-        <ul className="space-y-1.5">
-          {relevant.map((atom) => (
-            <li
-              key={atom.id}
-              className={`rounded-md px-3 py-2 text-xs leading-relaxed ring-1 ${
-                cited.has(atom.id)
-                  ? "bg-sky-500/5 text-sky-100 ring-sky-500/25"
-                  : "bg-white/[0.03] text-slate-400 ring-white/5"
-              }`}
-            >
-              <span className="mr-1.5 font-mono text-[10px] text-slate-500">{atom.id}</span>
-              {atom.statement}
-              {cited.has(atom.id) ? (
-                <span className="ml-1.5 text-[10px] text-sky-400">cited</span>
-              ) : null}
-            </li>
-          ))}
-          {relevant.length === 0 ? (
-            <li className="rounded-md bg-white/[0.03] px-3 py-2 text-xs text-slate-500 ring-1 ring-white/5">
-              No matching evidence was extracted from the provided diff or test output.
-            </li>
-          ) : null}
-        </ul>
-      </section>
-
-      <section>
-        <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-slate-500">
-          Override this verdict
-        </h3>
-        <p className="mb-2 text-[11px] leading-relaxed text-slate-500">
-          Your correction is recorded as a human override — the model&rsquo;s original verdict is
-          kept, and the export notes both.
-        </p>
-        <div className="grid grid-cols-2 gap-2">
-          {VERDICTS.map((verdict) => (
-            <button
-              key={verdict}
-              type="button"
-              disabled={claim.verdict === verdict}
-              onClick={() => void onOverride(claim.id, verdict)}
-              className="rounded-md bg-white/5 px-3 py-2 text-xs text-slate-300 ring-1 ring-white/10 transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {verdict.charAt(0) + verdict.slice(1).toLowerCase()}
-            </button>
-          ))}
+      {/* ---------------- 1. VERDICT ---------------- */}
+      <Section
+        title="Verdict"
+        subtitle="Semantic judgement over the abstracted evidence below."
+        badge={
+          <ProvenanceBadge kind={claim.verdictSource === "human_override" ? "human" : "cloud"} />
+        }
+      >
+        <div className="rounded-lg bg-white/5 p-3.5 ring-1 ring-white/5">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            {claim.verdict ? (
+              <VerdictBadge verdict={claim.verdict} corrected={claim.humanCorrected} />
+            ) : null}
+            {claim.humanCorrected && claim.originalVerdict ? (
+              <span className="text-[11px] text-violet-300/80">
+                was {claim.originalVerdict.toLowerCase()}
+              </span>
+            ) : null}
+          </div>
+          <p className="text-sm leading-relaxed text-slate-200">{claim.verdictReasoning}</p>
         </div>
-      </section>
+      </Section>
+
+      {/* ---------------- 2. ABSTRACTED ---------------- */}
+      <Section
+        title="Abstracted evidence"
+        subtitle="Everything the cloud model received. No source code is in this list."
+        badge={<ProvenanceBadge kind="on_device" />}
+      >
+        <div className="rounded-lg bg-emerald-500/5 p-3.5 ring-1 ring-emerald-500/15">
+          <ul className="space-y-1.5">
+            {claimNotes.map((note) => (
+              <li
+                key={`${note.kind}-${note.statement}`}
+                className="text-xs leading-relaxed text-slate-300"
+              >
+                <span className="mr-1.5 rounded bg-white/5 px-1 py-0.5 text-[9px] uppercase tracking-wide text-slate-500">
+                  {note.kind}
+                </span>
+                {note.statement}
+              </li>
+            ))}
+
+            {claim.citedAtomIds.length > 0 ? (
+              <li className="text-xs leading-relaxed text-slate-300">
+                <span className="mr-1.5 rounded bg-white/5 px-1 py-0.5 text-[9px] uppercase tracking-wide text-slate-500">
+                  cited
+                </span>
+                {claim.citedAtomIds.join(", ")}
+              </li>
+            ) : null}
+
+            {claimNotes.length === 0 && claim.citedAtomIds.length === 0 ? (
+              <li className="text-xs text-slate-500">
+                No abstracted notes were recorded for this claim.
+              </li>
+            ) : null}
+          </ul>
+
+          {abstraction.summary ? (
+            <p className="mt-2.5 border-t border-white/5 pt-2.5 text-[11px] leading-relaxed text-slate-500">
+              {abstraction.summary}
+            </p>
+          ) : null}
+
+          {abstraction.confidence > 0 ? (
+            <p className="mt-2 text-[11px] text-slate-600">
+              Abstraction confidence {Math.round(abstraction.confidence * 100)}%
+            </p>
+          ) : null}
+
+          {/*
+        Phase 2 degradation panel.
+
+        Deliberately last and deliberately quiet: these are notes about the run,
+        not errors. A missing WASM module or a timed-out model download does not
+        change the answer (the WASM and TypeScript parsers are proven identical
+        over 23 fixtures), so alarming the user would be dishonest in the
+        opposite direction from hiding it.
+      */}
+          {diagnostics ? (
+            <DiagnosticsPanel
+              parserEngine={diagnostics.parserEngine}
+              nano={diagnostics.nano}
+              advisories={diagnostics.advisories}
+            />
+          ) : null}
+        </div>
+      </Section>
+
+      {/* ---------------- 3. DETERMINISTIC ---------------- */}
+      <Section
+        title="Deterministic evidence"
+        subtitle="Counted by the parser reading your diff and test output. No model involved."
+        badge={<ProvenanceBadge kind="wasm" />}
+      >
+        <div className="rounded-lg bg-orange-500/5 p-3.5 ring-1 ring-orange-500/15">
+          <ul className="space-y-1.5">
+            {deterministic.map((atom) => (
+              <li key={atom.id} className="flex items-start gap-2 text-xs leading-relaxed">
+                <span
+                  aria-hidden
+                  className={`mt-1 h-1 w-1 shrink-0 rounded-full ${
+                    cited.has(atom.id) ? "bg-orange-400" : "bg-slate-600"
+                  }`}
+                />
+                <span className={cited.has(atom.id) ? "text-slate-200" : "text-slate-400"}>
+                  {atom.statement}
+                  {cited.has(atom.id) ? (
+                    <span className="ml-1.5 text-[10px] text-orange-300">cited by the verdict</span>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+            {deterministic.length === 0 ? (
+              <li className="text-xs text-slate-500">No deterministic evidence was recorded.</li>
+            ) : null}
+          </ul>
+        </div>
+      </Section>
+
+      {/* ---------------- 4. OVERRIDE ---------------- */}
+      <Section
+        title="Override verdict"
+        subtitle="Disagree? Your correction is recorded alongside the model's."
+      >
+        <div className="rounded-lg bg-white/[0.03] p-3.5 ring-1 ring-white/10">
+          <div className="grid grid-cols-2 gap-1.5">
+            {VERDICTS.map((verdict) => (
+              <button
+                key={verdict}
+                type="button"
+                onClick={() => setDraftVerdict(verdict)}
+                aria-pressed={draftVerdict === verdict}
+                className={`rounded-md px-2.5 py-2 text-xs transition ${
+                  draftVerdict === verdict
+                    ? "bg-violet-500/20 text-violet-200 ring-1 ring-violet-400/50"
+                    : "bg-white/5 text-slate-300 ring-1 ring-white/10 hover:bg-white/10"
+                }`}
+              >
+                {verdict.charAt(0) + verdict.slice(1).toLowerCase()}
+              </button>
+            ))}
+          </div>
+
+          <label htmlFor="override-reason" className="mt-3 block text-[11px] text-slate-500">
+            Reason (optional)
+          </label>
+          <textarea
+            id="override-reason"
+            rows={2}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Why are you overriding this verdict?"
+            className="mt-1 w-full resize-y rounded-md bg-slate-950/60 px-2.5 py-2 text-xs text-slate-200 outline-none ring-1 ring-white/10 placeholder:text-slate-600 focus:ring-2 focus:ring-violet-500/50"
+          />
+
+          <button
+            type="button"
+            onClick={() => void handleSave()}
+            disabled={!draftVerdict || saving || saved}
+            className="mt-3 w-full rounded-md bg-violet-500 px-3 py-2 text-xs font-medium text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+          >
+            {saved ? "Saved ✓" : saving ? "Saving…" : "Save override"}
+          </button>
+
+          <p className="mt-2 text-[10px] leading-relaxed text-slate-600">
+            Only the verdict, its source and your reason are written. The claim text, the
+            abstraction and the parser counts are never modified.
+          </p>
+        </div>
+      </Section>
     </dialog>
+  );
+}
+
+function Section({
+  title,
+  subtitle,
+  badge,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  badge?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="mb-5">
+      <div className="mb-1.5 flex items-start justify-between gap-2">
+        <div>
+          <h3 className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+            {title}
+          </h3>
+          {subtitle ? (
+            <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">{subtitle}</p>
+          ) : null}
+        </div>
+        {badge ? <div className="shrink-0 pt-0.5">{badge}</div> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Claim ids are `${handoffId}_c${index}` — recover the index for note lookup. */
+function indexOfClaim(claim: ClaimDoc): number {
+  const match = claim.id.match(/_c(\d+)$/);
+  return match?.[1] ? Number(match[1]) : 0;
+}
+
+/**
+ * The "how this run behaved" panel.
+ *
+ * Each row appears only when it has something to say, which keeps a clean run
+ * visually clean — the panel must not become wallpaper that a judge learns to
+ * scroll past, or the one time it matters nobody reads it.
+ */
+function DiagnosticsPanel({
+  parserEngine,
+  nano,
+  advisories,
+}: {
+  parserEngine: {
+    engine: "wasm" | "typescript";
+    durationMs: number;
+    fallbackReason: string | null;
+  } | null;
+  nano: { state: string; label: string; detail: string | null } | null;
+  advisories: { code: string; message: string; detail: string | null }[];
+}) {
+  const parserFellBack = parserEngine?.engine === "typescript" && parserEngine.fallbackReason;
+  const nanoNotOnDevice = nano && nano.state !== "AVAILABLE";
+
+  if (!parserFellBack && !nanoNotOnDevice && advisories.length === 0) return null;
+
+  return (
+    <section className="mt-6 border-t border-white/10 pt-4">
+      <h3 className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+        How this run behaved
+      </h3>
+      <ul className="mt-2 space-y-1.5 text-xs text-slate-400">
+        {nanoNotOnDevice && nano ? (
+          <li>
+            <span aria-hidden="true">ℹ️ </span>
+            {nano.label}
+            {nano.detail ? <span className="text-slate-500"> — {nano.detail}</span> : null}
+          </li>
+        ) : null}
+
+        {parserFellBack && parserEngine ? (
+          <li>
+            <span aria-hidden="true">ℹ️ </span>
+            Counts came from the TypeScript parser ({parserEngine.durationMs.toFixed(1)} ms).
+            <span className="text-slate-500">
+              {" "}
+              The verdicts are identical; only the speed differs.
+            </span>
+          </li>
+        ) : null}
+
+        {advisories.map((note) => (
+          <li key={note.code}>
+            <span aria-hidden="true">ℹ️ </span>
+            {note.message}
+            {note.detail ? <span className="text-slate-500"> — {note.detail}</span> : null}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

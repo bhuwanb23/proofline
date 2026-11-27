@@ -22,10 +22,12 @@
     "zustand": "^5"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4",
     "@types/node": "^26.6.11",
     "@types/react": "^18.3.17",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4",
     "typescript": "^5.7.2",
     "vite": "^6.0.7",
     "vitest": "^5"

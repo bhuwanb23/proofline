@@ -32,7 +32,7 @@ export function LearnMoreDialog() {
       ref={ref}
       aria-label="About on-device processing"
       onClose={() => setOpen(false)}
-      className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-xl border border-white/10 bg-slate-900 p-6 text-sm leading-relaxed text-slate-300 backdrop:bg-slate-950/70 backdrop:backdrop-blur-sm"
+      className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-xl border border-white/10 bg-slate-900 p-6 text-sm leading-relaxed text-slate-300"
     >
       <h2 className="text-base font-semibold text-slate-100">How the on-device limit works</h2>
 
