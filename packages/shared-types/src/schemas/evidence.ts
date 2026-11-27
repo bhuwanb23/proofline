@@ -1,0 +1,134 @@
+import { z } from "zod";
+
+/**
+ * Evidence vocabulary — minted ONLY by deterministic code.
+ *
+ * The model never constructs an EvidenceAtom. That single rule is what lets
+ * the UI say "AI never invents evidence" and have it be literally true: the
+ * juror may only *cite* atoms that already exist (see `validateCitations` in
+ * the firebase-layer guard, Phase 1 Step 7).
+ */
+
+export const EVIDENCE_KINDS = [
+  "file_added",
+  "file_removed",
+  "file_modified",
+  "symbol_added",
+  "symbol_removed",
+  "route_added",
+  "probe_hit",
+  "probe_miss",
+  "test_total",
+  "test_passed",
+  "test_failed",
+  "suite_passed",
+  "suite_failed",
+  "diff_truncated",
+  "diff_empty",
+] as const;
+
+export const EvidenceKindSchema = z.enum(EVIDENCE_KINDS);
+export type EvidenceKind = z.infer<typeof EvidenceKindSchema>;
+
+export const EvidenceAtomSchema = z.object({
+  id: z.string().min(1),
+  kind: EvidenceKindSchema,
+  /** One human-readable line, e.g. "0 of 1204 added lines match /refresh/i". */
+  statement: z.string().min(1),
+  provenance: z.object({
+    source: z.string().min(1),
+    path: z.string().optional(),
+    detail: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+  }),
+  /** True when this atom alone can settle a matching claim. */
+  decisive: z.boolean(),
+});
+
+export type EvidenceAtom = z.infer<typeof EvidenceAtomSchema>;
+
+/* ------------------------------------------------------------------ */
+/* Roll-up statistics (what the UI and the juror request consume)     */
+/* ------------------------------------------------------------------ */
+
+export const DiffStatsSchema = z.object({
+  filesChanged: z.number().int().nonnegative(),
+  insertions: z.number().int().nonnegative(),
+  deletions: z.number().int().nonnegative(),
+  filePaths: z.array(z.string()),
+  /** Directory prefixes, e.g. "src/auth" from "src/auth/session.ts". */
+  modulesTouched: z.array(z.string()),
+});
+
+export type DiffStats = z.infer<typeof DiffStatsSchema>;
+
+/**
+ * Test counts are NULLABLE, not non-negative integers (deviation D-26).
+ *
+ * The spec says non-negative integer. But "0 failed" and "we could not parse
+ * the test output" are completely different facts, and the difference is the
+ * whole product: a handoff claiming "all tests pass" against unparseable
+ * output must resolve to UNKNOWN, never to a confident SUPPORTED. A schema
+ * that forces 0 into the unknown slot manufactures a false confirmation at the
+ * type level. `null` means unknown and the juror is instructed to treat it
+ * as such.
+ */
+const Count = z.number().int().nonnegative().nullable();
+
+export const TestStatsSchema = z.object({
+  passed: Count,
+  failed: Count,
+  skipped: Count,
+  total: Count,
+  failedTestNames: z.array(z.string()),
+  /** Which parser matched: jest-vitest | pytest | go | generic | none. */
+  format: z.enum(["jest-vitest", "pytest", "go", "generic", "none"]),
+});
+
+export type TestStats = z.infer<typeof TestStatsSchema>;
+
+/**
+ * The deterministic parser's full output.
+ *
+ * Carries BOTH the atom list and the spec's roll-up shape. They serve
+ * different consumers and both are needed (deviation D-22):
+ *   - atoms  → the citation guard (a verdict must name the atoms it rests on)
+ *   - stats  → the UI summary and the compact VerdictRequest payload
+ * Deriving stats from atoms is trivial; deriving citable atoms from stats is
+ * impossible. The atoms are the load-bearing part.
+ */
+export const EvidenceResultSchema = z.object({
+  atoms: z.array(EvidenceAtomSchema),
+  diffStats: DiffStatsSchema,
+  testStats: TestStatsSchema,
+  /** Transparent about what the parser could not handle. Never fatal. */
+  parseErrors: z.array(z.string()),
+  truncated: z.boolean().default(false),
+});
+
+export type EvidenceResult = z.infer<typeof EvidenceResultSchema>;
+
+/**
+ * A literal search the on-device model asks the deterministic layer to run.
+ * This is Claim-Directed Probing: the model names the evidence, the parser
+ * retrieves it, and the model never reports what it found.
+ */
+export const EvidenceProbeSchema = z.object({
+  claimId: z.string().min(1),
+  /** Literal, case-insensitive terms. Not sentences. */
+  terms: z.array(z.string().min(1)).min(1),
+  rationale: z.string(),
+});
+
+export type EvidenceProbe = z.infer<typeof EvidenceProbeSchema>;
+
+/** Result of executing one probe across added lines. */
+export const ProbeResultSchema = z.object({
+  claimId: z.string().min(1),
+  terms: z.array(z.string()),
+  /** Added lines scanned — the denominator that makes an absence auditable. */
+  linesScanned: z.number().int().nonnegative(),
+  termsFound: z.array(z.string()),
+  termsMissing: z.array(z.string()),
+});
+
+export type ProbeResult = z.infer<typeof ProbeResultSchema>;
