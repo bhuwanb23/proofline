@@ -108,3 +108,4 @@ export type { NoteKind } from "./ai/schemas";
 
 export const FIREBASE_LAYER_BOUNDARY = "Only this package may import firebase/*" as const;
 export * from "./analytics.js";
+export * from "./import-sources.js";

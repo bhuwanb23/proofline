@@ -1,5 +1,6 @@
 import type { ClaimDoc, EvidenceAtom, Verdict } from "@proofline/shared-types";
 import { VERDICTS } from "@proofline/shared-types";
+import { isCoverageAtom } from "@proofline/shared-types";
 import { useEffect, useRef, useState } from "react";
 import { useUiStore } from "../../store/uiStore";
 import { ProvenanceBadge } from "./SourceBadge";
@@ -85,7 +86,10 @@ export function EvidenceDrawer({
   }, [claim.id]);
 
   const cited = new Set(claim.citedAtomIds);
-  const deterministic = atoms.filter(
+  const nonCoverageAtoms = atoms.filter((a) => !isCoverageAtom(a.kind));
+  const coverageAtoms = atoms.filter((a) => isCoverageAtom(a.kind));
+
+  const deterministic = nonCoverageAtoms.filter(
     (a) => !a.kind.startsWith("probe") && !a.id.startsWith("parse_")
   );
   const claimNotes = abstraction.notes.filter((note) =>
@@ -252,6 +256,9 @@ export function EvidenceDrawer({
         </div>
       </Section>
 
+      {/* ---------------- 3b. COVERAGE ---------------- */}
+      {coverageAtoms.length > 0 ? <CoveragePanel atoms={coverageAtoms} /> : null}
+
       {/* ---------------- 4. OVERRIDE ---------------- */}
       <Section
         title="Override verdict"
@@ -315,11 +322,20 @@ function Section({
   badge,
   children,
   anchor,
+  testId,
 }: {
   title: string;
   subtitle?: string;
   badge?: React.ReactNode;
   children: React.ReactNode;
+  /**
+   * Forwarded to `data-testid` on the section element.
+   *
+   * Declared explicitly because React drops props a component does not
+   * destructure: passing `data-testid` here without this would compile, render
+   * nothing, and leave a test selecting an element that was never there.
+   */
+  testId?: string;
   /**
    * `data-onboarding` anchor for the guided tour.
    *
@@ -331,7 +347,7 @@ function Section({
   anchor?: string;
 }) {
   return (
-    <section className="mb-5" data-onboarding={anchor}>
+    <section className="mb-5" data-onboarding={anchor} data-testid={testId}>
       <div className="mb-1.5 flex items-start justify-between gap-2">
         <div>
           <h3 className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
@@ -413,5 +429,108 @@ function DiagnosticsPanel({
         ))}
       </ul>
     </section>
+  );
+}
+
+/**
+ * 3.5.3 — the coverage evidence panel.
+ *
+ * # Why this panel exists even though the atoms already render below
+ *
+ * The deterministic panel lists statements. That is right for counts and file
+ * lists, and wrong for coverage, because coverage's value is COMPARATIVE: "56%
+ * on the file you just changed" means something only next to "94% overall".
+ * A flat list of sentences makes the reader do that arithmetic.
+ *
+ * # What it refuses to say
+ *
+ * It never calls a file "untested" and never calls low coverage a failure.
+ * Coverage measures whether lines RAN, not whether anything was asserted:
+ *
+ *     it("rotates the token", () => { rotateToken() })   // 100%, zero assertions
+ *
+ * So a gap is shown as a gap — a number below a threshold — and the honesty
+ * note is part of the panel rather than a footnote in the docs. A user who
+ * learns "80% means this file needs tests" without learning "100% does not
+ * mean it has them" will over-trust the number, and this product's whole claim
+ * is that it does not overstate what evidence can settle.
+ */
+function CoveragePanel({ atoms }: { atoms: EvidenceAtom[] }) {
+  const total = atoms.find((a) => a.kind === "coverage_total");
+  const touched = atoms.filter((a) => a.kind === "coverage_touched");
+  const gaps = atoms.filter((a) => a.kind === "coverage_gap");
+
+  const overall = total?.provenance.detail?.overall;
+  const touchedCount = touched[0]?.provenance.detail?.touched;
+
+  return (
+    <Section
+      testId="coverage-panel"
+      title="Coverage evidence"
+      subtitle="Read from the Istanbul/NYC report you provided, intersected with the files this diff touched."
+      /*
+       * The wasm badge, because it is true: every number above came from
+       * `coverage.rs` running in the browser. No model saw the report and no
+       * network was touched — the same provenance claim the deterministic panel
+       * makes, and the one a reviewer should be able to check.
+       */
+      badge={<ProvenanceBadge kind="wasm" />}
+    >
+      <div className="rounded-lg bg-white/[0.03] p-3.5 ring-1 ring-white/10">
+        <dl className="grid grid-cols-2 gap-3">
+          <div>
+            <dt className="text-[10px] uppercase tracking-wide text-slate-500">Overall</dt>
+            <dd className="mt-0.5 text-sm text-slate-100">
+              {typeof overall === "string" ? `${Number(overall).toFixed(1)}%` : "—"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-[10px] uppercase tracking-wide text-slate-500">
+              Touched by this diff
+            </dt>
+            <dd className="mt-0.5 text-sm text-slate-100">
+              {typeof touchedCount === "string" ? touchedCount : "0"} file(s)
+            </dd>
+          </div>
+        </dl>
+
+        {gaps.length > 0 ? (
+          <ul className="mt-3 space-y-1.5 border-t border-white/10 pt-3">
+            {gaps.map((gap) => (
+              <li key={gap.id} className="flex items-start gap-2 text-xs leading-relaxed">
+                <span aria-hidden className="mt-1 h-1 w-1 shrink-0 rounded-full bg-amber-400" />
+                <span className="text-slate-300">
+                  {gap.provenance.path ?? "a touched file"} —{" "}
+                  <span className="text-amber-300">
+                    {Number(gap.provenance.detail?.pct ?? 0).toFixed(1)}% line coverage
+                  </span>
+                  {typeof gap.provenance.detail?.branchPct === "string" ? (
+                    <span className="text-slate-500">
+                      {" "}
+                      ({Number(gap.provenance.detail.branchPct).toFixed(0)}% of branches)
+                    </span>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-3 border-t border-white/10 pt-3 text-xs text-slate-400">
+            Every file this diff touched is at or above the 80% threshold.
+          </p>
+        )}
+
+        {/*
+         * The honesty note. Not a tooltip, not a docs link — in the panel,
+         * because the person reading this number is about to weigh a claim on
+         * it, and this is the sentence that stops them over-weighing.
+         */}
+        <p className="mt-3 border-t border-white/10 pt-3 text-[11px] leading-relaxed text-slate-500">
+          Coverage counts lines that <em>executed</em>. It does not show that anything was asserted
+          about them, so a high number is not proof a behaviour works — and a low one is not proof
+          it is broken.
+        </p>
+      </div>
+    </Section>
   );
 }

@@ -15,7 +15,17 @@ import type { EvidenceAtom } from "@proofline/shared-types";
 
 export function buildAtomsFromEvidence(
   evidence: ParsedEvidence,
-  truncated: boolean
+  truncated: boolean,
+  /**
+   * 3.5.3 — coverage atoms, minted by the Rust coverage parser.
+   *
+   * Passed in rather than computed here because coverage parsing needs the
+   * report AND the diff's file list, and because this function stays a pure
+   * two-types-in-atoms-out mapping. The atoms arrive already shaped; they are
+   * appended, never rebuilt, so their `decisive: false` cannot be lost in
+   * translation.
+   */
+  coverageAtoms: EvidenceAtom[] = []
 ): EvidenceAtom[] {
   const atoms: EvidenceAtom[] = [];
   const { diffStats, testStats } = evidence;
@@ -102,6 +112,13 @@ export function buildAtomsFromEvidence(
       decisive: false,
     });
   }
+
+  /*
+   * Coverage atoms go last, after the diff and test evidence they are about.
+   * They are always `decisive: false` (see coverage.rs) — including the gap
+   * atoms, which refute a coverage claim but cannot settle a behaviour one.
+   */
+  atoms.push(...coverageAtoms);
 
   return atoms;
 }

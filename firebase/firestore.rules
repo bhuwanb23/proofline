@@ -345,6 +345,85 @@ service cloud.firestore {
      * when that second screen is confirmed. The rules enforce the invariant; the
      * UI is responsible for not making the user pay for it.
      */
+    /*
+     * 3.4.1 — the import cache.
+     *
+     * WHY A SHARED COLLECTION AND NOT A PER-USER SUBCOLLECTION
+     *
+     * GitHub's unauthenticated limit is 60 requests per hour PER IP ADDRESS, not
+     * per user. Fifty beta teams behind one corporate NAT share a single
+     * budget. A per-user cache would not help them at all: each teammate's
+     * first fetch of the same PR is a separate API call, and the limit is
+     * consumed by the network, not by the document.
+     *
+     * So the cache is keyed on the PR itself (`github_pr:owner/repo#123`,
+     * lowercased) and shared. That is what makes it useful — and it is also why
+     * the write rules have to be careful, because this is the first collection
+     * in this file whose contents are readable by users other than the writer.
+     *
+     * WHAT THAT COSTS: the document holds a PR TITLE AND BODY. For a public
+     * repository that text is already public. But a user CAN write a cache
+     * entry for a PR they could not otherwise read — they would have to know
+     * the repo is public and supply its content themselves, at which point they
+     * are writing text they already had. The cache is not a privacy boundary
+     * for public data; it must never hold text from a PRIVATE repository.
+     *
+     * THAT LAST SENTENCE IS THE HOLE, AND IT IS NOT CLOSED HERE.
+     *
+     * Nothing in these rules can tell whether a repository is public. A client
+     * that fetched a private PR by some other means could cache its text into a
+     * shared, world-readable collection. Phase 3 only ever fetches public PRs
+     * with NO token (see import-sources.ts), so the client has no way to read a
+     * private PR and nothing to cache — but that is a property of the client,
+     * not of the rules, and it stops being true the moment OAuth lands.
+     *
+     * Before private repositories are supported, this collection must move to
+     * `users/{uid}/importCache` and lose its sharing, or the cache must be
+     * written only by a Cloud Function that knows the repository is public.
+     * Recorded in docs/33 rather than assumed away.
+     */
+    match /importCache/{cacheId} {
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly([
+             'title', 'body', 'source', 'canonicalUrl', 'fetchedAt'
+           ])
+        && request.resource.data.source in ['github_pr', 'gitlab_mr']
+        && request.resource.data.title is string
+        && request.resource.data.title.size() <= 300
+        && request.resource.data.body is string
+        && request.resource.data.body.size() <= 50000
+        && request.resource.data.canonicalUrl is string
+        && request.resource.data.canonicalUrl.size() <= 300
+        && request.resource.data.fetchedAt == request.time
+        /*
+         * The document id must be the canonical cache key for the URL it
+         * carries. Without this a client could store one PR's body under
+         * another PR's key and every teammate importing the second would read
+         * the first — a cache-poisoning bug with no attacker required, just a
+         * typo in a key-building function.
+         */
+        && cacheId is string
+        && cacheId.matches('^(github_pr|gitlab_mr):[a-zA-Z0-9._-]+_[0-9]+$')
+        && request.resource.data.canonicalUrl.matches('^https://github[.]com/.*|^https://gitlab[.]com/.*');
+
+      /*
+       * Refreshing an entry means overwriting it, which is an update. Allowed,
+       * but only to the same five keys and only with a fresh server timestamp —
+       * so a stale entry can be refreshed but not rewritten into something else.
+       */
+      allow update: if isSignedIn()
+        && request.resource.data.keys().hasOnly([
+             'title', 'body', 'source', 'canonicalUrl', 'fetchedAt'
+           ])
+        && request.resource.data.canonicalUrl == resource.data.canonicalUrl
+        && request.resource.data.source == resource.data.source
+        && request.resource.data.fetchedAt == request.time;
+
+      allow delete: if false;
+    }
+
     match /users/{uid}/nps/{surveyId} {
       allow read: if isSignedIn() && request.auth.uid == uid;
 

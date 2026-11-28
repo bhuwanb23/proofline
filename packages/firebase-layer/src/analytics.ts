@@ -49,6 +49,9 @@ export const ANALYTICS_EVENTS = [
   "verdict_received",
   "verification_completed",
 
+  /* --- input sources (3.4) --- */
+  "handoff_import_used",
+
   /* --- engagement --- */
   "evidence_drawer_opened",
   "verdict_overridden",
@@ -67,6 +70,23 @@ export const ANALYTICS_EVENTS = [
 ] as const;
 
 export type AnalyticsEventName = (typeof ANALYTICS_EVENTS)[number];
+
+/**
+ * The import sources, as a closed vocabulary.
+ *
+ * `paste` is included even though it emits no event of its own: it is the
+ * DENOMINATOR. "12% of handoffs came from a PR import" is the only sentence
+ * this event can support, and it is not computable from import events alone —
+ * Firebase reports counts, not the absence of a call. Paste is the baseline
+ * the others are measured against, and the dashboard joins against
+ * `handoff_verification_started` to get it.
+ *
+ * `slack` is here for the same reason it is in the spec as a label: a Slack
+ * paste IS a paste, and the only way to know whether the label helped is to
+ * count handoffs whose source the user said was Slack.
+ */
+export const IMPORT_METHODS = ["paste", "github_pr", "gitlab_mr", "slack", "linear"] as const;
+export type ImportMethod = (typeof IMPORT_METHODS)[number];
 
 /**
  * The verdict enum, restated here rather than imported.
@@ -229,6 +249,30 @@ export interface AnalyticsEventMap {
   classification_failed: {
     failure_type: string;
     claim_type: ClaimTypeLabel;
+  };
+
+  /**
+   * Which input source a handoff came from.
+   *
+   * `method` is the whole point of 3.4's analytics requirement: without it
+   * there is no way to answer "did the import link change anything", which is
+   * the question the feature exists to answer.
+   *
+   * `outcome` separates "tried" from "worked". A feature whose clicks are
+   * counted but whose failures are not looks successful right up until someone
+   * reads the support threads — and the rate limit is per IP, so failures will
+   * cluster inside a single office rather than spread evenly, which is exactly
+   * the pattern a success-only metric hides.
+   *
+   * No URL, no owner, no repo, no title. Those identify a private company's
+   * internal repositories, and the spec's own boundary is that code data stays
+   * the user's. The value of this event survives the loss entirely: "GitLab
+   * imports fail 4x more often than GitHub" is answerable, and "which repos do
+   * our users work on" is not askable, which is correct.
+   */
+  handoff_import_used: {
+    method: ImportMethod;
+    outcome: "success" | "rejected_url" | "fetch_failed" | "rate_limited";
   };
 
   wasm_parse_error: {

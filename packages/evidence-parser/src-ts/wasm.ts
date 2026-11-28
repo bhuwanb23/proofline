@@ -266,3 +266,59 @@ export function __resetWasmForTests(): void {
   fallbackReason = null;
   initPromise = null;
 }
+
+/* ------------------------------------------------------------------ */
+/* 3.5.3 — coverage through the same boundary                          */
+/* ------------------------------------------------------------------ */
+
+/** The shape `coverage.rs` returns, as JavaScript receives it. */
+export interface CoverageModuleResult {
+  ok: boolean;
+  stats?: unknown;
+  atoms?: unknown[];
+  error?: string;
+}
+
+/**
+ * Runs the coverage parser in WASM, returning null when WASM is unavailable.
+ *
+ * Returns null rather than throwing, and rather than falling back to a second
+ * TypeScript implementation. That asymmetry with `parseWithBestEngine` is
+ * deliberate: the diff/test parser has a TS reference because it predates the
+ * WASM port and the two are held equal by a parity gate. Coverage has no TS
+ * reference, so a silent TS fallback would be a DIFFERENT implementation
+ * producing different numbers with no parity test — the exact silent
+ * disagreement the parity gate exists to prevent.
+ *
+ * So: WASM or nothing. Nothing means the coverage panel does not render, which
+ * is honest — the user is not shown numbers that came from nowhere.
+ */
+export function parseCoverageWithWasm(
+  coverageJson: string,
+  diffFilePaths: string[]
+): CoverageModuleResult | null {
+  if (!module || status !== "ready") return null;
+
+  const mod = module as WasmModule & {
+    parse_coverage_report?: (json: string, paths: string) => CoverageModuleResult;
+  };
+  if (typeof mod.parse_coverage_report !== "function") return null;
+
+  try {
+    /*
+     * Plain-object check, not just a truthiness check. serde-wasm-bindgen turns
+     * a Rust map into a JS Map, and a Map is truthy with the right keys but no
+     * own properties — `out.ok` is `undefined` and the panel renders empty.
+     * That regression already happened once; this guard is the second line of
+     * defence behind `coverage-wasm-boundary.test.ts`.
+     */
+    const out = mod.parse_coverage_report(coverageJson, JSON.stringify(diffFilePaths));
+    if (out instanceof Map) return null;
+    if (typeof out !== "object" || out === null) return null;
+    if (typeof out.ok !== "boolean") return null;
+    return out;
+  } catch {
+    // A malformed report is a user pasting the wrong file, not a crash.
+    return null;
+  }
+}

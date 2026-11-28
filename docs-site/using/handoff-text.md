@@ -11,6 +11,26 @@ Proofline cannot check it either.**
 That is not a limitation of the AI. It is a limit on what evidence *is*. No amount
 of semantic reasoning can settle "the code is cleaner" from a diff.
 
+## Filling it without retyping it
+
+If your handoff starts life as a pull request, you do not have to copy its
+description by hand. Above the handoff field there is a link:
+
+> Import from a GitHub pull request or GitLab merge request
+
+Paste the pull request URL (`https://github.com/owner/repo/pull/123` or
+`https://gitlab.com/owner/repo/-/merge_requests/123`) and the title and
+description fill the field for you. Public repositories only — no account, no
+token, nothing to authorise.
+
+It fetches **the description, not your code**. The diff and the test output are
+still yours to paste, because they are the evidence, and Proofline is built so
+that evidence arrives only because you chose to give it.
+
+A message you already sent a teammate — a standup update, a Slack summary — works
+as handoff text too. Paste it in; it is prose about what changed, which is exactly
+what this field wants.
+
 ## What tends to produce verdicts
 
 ### Counts and totals
@@ -52,13 +72,27 @@ true.
 
 ## What to expect with coverage claims
 
-A coverage number in your handoff is **not checkable by Proofline today**, because
-coverage reports are not parsed as evidence. A claim like "94% coverage" will come
-back UNSUPPORTED even if it is perfectly true.
+A coverage number in your handoff is **now checkable, if you provide the report**.
+Paste your Istanbul/NYC `coverage-summary.json` alongside the diff and test output,
+and the number becomes evidence: Proofline reads it, intersects it with the files
+your diff touched, and can contradict a coverage claim that does not match.
 
-If you need coverage verified, that is a feature request, not a user error. Write
-the claim so it does not appear to be test evidence, or leave it out of the handoff
-you verify.
+Without a report, the old behaviour still holds — "94% coverage" comes back
+UNSUPPORTED, because there is genuinely nothing to check it against.
+
+### What coverage still cannot tell you
+
+Coverage counts lines that **executed**. It does not show that anything was
+asserted about them:
+
+```js
+it("rotates the token", () => { rotateToken() })   // 100% covered, 0 assertions
+```
+
+That test covers every line of `rotateToken` and proves nothing about rotation. So
+a high coverage number never means "this is tested well", and Proofline will not
+treat it as proof that a behaviour works. What it can do is the other direction:
+a touched file at 56% is real evidence against "this module is fully tested".
 
 ## Structure: one claim per sentence
 

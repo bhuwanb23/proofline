@@ -14,6 +14,7 @@ use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
 mod ci_formats;
+mod coverage;
 mod junit;
 mod timestamps;
 
@@ -136,6 +137,70 @@ pub fn supported_formats() -> JsValue {
         "generic PASS/FAIL",
     ];
     serde_wasm_bindgen::to_value(&formats).unwrap_or(JsValue::NULL)
+}
+
+/// Parses an Istanbul/NYC `json-summary` coverage report against a diff.
+///
+/// `diff_file_paths_json` is a JSON array of paths the diff touched, e.g.
+/// `["src/auth/login.ts"]`. Intersecting the report with the diff is the whole
+/// point: a repository at 94% overall says nothing about the one file this
+/// handoff is about.
+///
+/// Returns `{ ok: true, stats }` or `{ ok: false, error }`. Never panics — a
+/// malformed report is a user pasting the wrong file, which is a normal event
+/// and must not take down the parse of the rest of the evidence.
+#[wasm_bindgen]
+pub fn parse_coverage_report(json_input: &str, diff_file_paths_json: &str) -> JsValue {
+    let paths: Vec<String> = match serde_json::from_str(diff_file_paths_json) {
+        Ok(p) => p,
+        Err(_) => Vec::new(),
+    };
+
+    /*
+     * An explicit struct rather than `serde_json::json!`, because the latter
+     * serialises through `serde_wasm_bindgen` as a JS **Map**, not a plain
+     * object. `serde_json::Value` without the `preserve_order` feature is a
+     * BTreeMap, and serde-wasm-bindgen maps a Rust map to `Map` — so every
+     * `out.ok` in JavaScript is `undefined` and the failure looks like a broken
+     * parser rather than a broken boundary.
+     *
+     * Found by calling the WASM from Node, which `cargo test` cannot do: the
+     * native tests only ever see the Rust structs.
+     */
+    let out = match coverage::coverage_for_diff(json_input, &paths) {
+        Ok(stats) => CoverageResponse {
+            ok: true,
+            stats: Some(stats.clone()),
+            atoms: coverage::atoms_for_coverage(&stats),
+            error: None,
+        },
+        Err(e) => CoverageResponse {
+            ok: false,
+            stats: None,
+            atoms: Vec::new(),
+            error: Some(e),
+        },
+    };
+
+    let serializer = serde_wasm_bindgen::Serializer::new().serialize_missing_as_null(true);
+    out.serialize(&serializer).unwrap_or(JsValue::NULL)
+}
+
+/// The shape `parse_coverage_report` returns to JavaScript.
+///
+/// `#[serde(rename_all = "camelCase")]` so field names match the TS schemas;
+/// every field is always present (`Option` serialises as `null` here because
+/// the serializer is configured with `serialize_missing_as_null`), so a caller
+/// can test `out.ok` without a guard.
+#[derive(Serialize)]
+struct CoverageResponse {
+    ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stats: Option<coverage::CoverageStats>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    atoms: Vec<coverage::CoverageAtom>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
 }
 
 /// Main entry point. Never panics: every failure becomes a `parseErrors` entry.

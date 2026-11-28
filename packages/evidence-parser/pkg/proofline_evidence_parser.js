@@ -1,6 +1,37 @@
 /* @ts-self-types="./proofline_evidence_parser.d.ts" */
 
 /**
+ * Parses an Istanbul/NYC `json-summary` coverage report against a diff.
+ *
+ * `diff_file_paths_json` is a JSON array of paths the diff touched, e.g.
+ * `["src/auth/login.ts"]`. Intersecting the report with the diff is the whole
+ * point: a repository at 94% overall says nothing about the one file this
+ * handoff is about.
+ *
+ * Returns `{ ok: true, stats }` or `{ ok: false, error }`. Never panics — a
+ * malformed report is a user pasting the wrong file, which is a normal event
+ * and must not take down the parse of the rest of the evidence.
+ * @param {string} json_input
+ * @param {string} diff_file_paths_json
+ * @returns {any}
+ */
+export function parse_coverage_report(json_input, diff_file_paths_json) {
+    let ptr0, len0, ptr1, len1;
+    try {
+        ptr0 = passStringToWasm0(json_input, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        len0 = WASM_VECTOR_LEN;
+        ptr1 = passStringToWasm0(diff_file_paths_json, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        len1 = WASM_VECTOR_LEN;
+    } catch (e) {
+        if (ptr1) { wasm.__wbindgen_export3(ptr1, len1 * 1, 1); }
+        if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 1, 1); }
+        throw e;
+    }
+    const ret = wasm.parse_coverage_report(ptr0, len0, ptr1, len1);
+    return ret;
+}
+
+/**
  * Main entry point. Never panics: every failure becomes a `parseErrors` entry.
  * @param {string} diff_text
  * @param {string} test_output
@@ -56,6 +87,10 @@ function __wbg_get_imports() {
             const ret = Error(getStringFromWasm0(arg0, arg1));
             return ret;
         },
+        __wbg___wbindgen_is_string_fc456fee5d3317de: function(arg0) {
+            const ret = typeof(arg0) === 'string';
+            return ret;
+        },
         __wbg___wbindgen_throw_4c88d8bf264fd984: function(arg0, arg1) {
             throw new Error(getStringFromWasm0(arg0, arg1));
         },
@@ -63,8 +98,16 @@ function __wbg_get_imports() {
             const ret = new Array();
             return ret;
         },
+        __wbg_new_7075786089b89c5e: function() {
+            const ret = new Map();
+            return ret;
+        },
         __wbg_new_cd4348290afae586: function() {
             const ret = new Object();
+            return ret;
+        },
+        __wbg_set_8282f7e0d2d01336: function(arg0, arg1, arg2) {
+            const ret = arg0.set(arg1, arg2);
             return ret;
         },
         __wbg_set_d2d33b52458e984a: function(arg0, arg1, arg2) {

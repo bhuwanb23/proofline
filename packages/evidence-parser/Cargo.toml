@@ -15,6 +15,7 @@ wasm-bindgen = "0.2"
 serde = { version = "1", features = ["derive"] }
 serde-wasm-bindgen = "0.6"
 js-sys = "0.3"
+serde_json = "1.0.154"
 
 # Phase 2.6.1 — the WASM binding boundary.
 #

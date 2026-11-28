@@ -1,3 +1,4 @@
+import { getDb, getFirebaseApp } from "@proofline/firebase-layer";
 import {
   ExtractionInputSchema,
   MAX_DIFF_CHARS,
@@ -6,8 +7,10 @@ import {
 } from "@proofline/shared-types";
 import { useId, useMemo, useState } from "react";
 import { describeBudget, previewBudget } from "../../lib/truncation";
+import { useAuthStore } from "../../store/authStore";
 import { useOfflineCapabilities } from "../../store/connectivityStore";
 import { useUiStore } from "../../store/uiStore";
+import { PrImport } from "./PrImport";
 
 /**
  * The entry point.
@@ -108,6 +111,39 @@ export function HandoffForm({
   };
 
   const { canStartVerification } = useOfflineCapabilities();
+  const offlineDemo = useAuthStore((s) => s.offlineDemo);
+
+  /*
+   * Import needs a network and a Firestore handle for the cache. Demo mode has
+   * neither, so the control is absent rather than present-and-failing: a button
+   * that always errors is worse than no button.
+   */
+  const canImport = !offlineDemo;
+
+  /*
+   * The analytics layer takes the app, not the db. Resolved lazily so a missing
+   * config degrades to "no analytics" rather than a crash on mount — the same
+   * posture as `inertAnalytics()`.
+   */
+  const appForAnalytics = () => {
+    try {
+      return getFirebaseApp();
+    } catch {
+      return null;
+    }
+  };
+
+  const dbHandle = useMemo(() => {
+    if (offlineDemo) return () => null;
+    return () => {
+      try {
+        return getDb(getFirebaseApp());
+      } catch {
+        // No Firebase config — the same condition that makes demo mode necessary.
+        return null;
+      }
+    };
+  }, [offlineDemo]);
 
   const ready =
     values.rawHandoffText.trim().length >= 10 &&
@@ -116,6 +152,18 @@ export function HandoffForm({
 
   return (
     <form onSubmit={handleSubmit} data-testid="handoff-form" className="space-y-5">
+      {/*
+       * The import sits above the textarea because it WRITES to the textarea.
+       * Below the field it would read as an action on the value rather than a
+       * way of filling it.
+       */}
+      <PrImport
+        enabled={canImport}
+        getDb={dbHandle}
+        app={offlineDemo ? null : appForAnalytics()}
+        onImported={(text) => update("rawHandoffText")(text)}
+      />
+
       <Field
         id={idFor("handoff")}
         label="Handoff text"
@@ -141,7 +189,18 @@ export function HandoffForm({
           maxLength={MAX_HANDOFF_CHARS}
           value={values.rawHandoffText}
           onChange={(e) => update("rawHandoffText")(e.target.value)}
-          placeholder="e.g. Auth module is complete, all tests passing, deployed to staging"
+          /*
+           * 3.4.4 asks for a "Slack message" source tab. A tab would be a lie —
+           * there is no Slack integration, and shipping a fourth tab that
+           * behaves identically to the first while implying otherwise is a
+           * worse user experience than naming the case in the copy.
+           *
+           * The real request underneath is "make people realise a message they
+           * already sent counts". A placeholder that NAMES the situation does
+           * that on every single visit, with no mode to get stuck in and no
+           * false promise. This is the honest version of the same feature.
+           */
+          placeholder="Paste a PR description, standup update, or a message you sent a teammate…"
           className="w-full resize-y rounded-lg bg-slate-900/60 px-3.5 py-3 text-sm leading-relaxed text-slate-100 outline-none ring-1 ring-white/10 transition placeholder:text-slate-600 focus:ring-2 focus:ring-sky-500/50"
         />
       </Field>

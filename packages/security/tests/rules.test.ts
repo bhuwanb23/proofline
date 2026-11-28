@@ -1263,3 +1263,137 @@ describe("nps responses", () => {
     await expect(db.doc(`users/${ALICE}/nps/mid`).set(good())).rejects.toThrow();
   });
 });
+
+/* ================================================================== */
+/* 3.4.1 — the import cache                                            */
+/* ================================================================== */
+
+/**
+ * The first collection in this file whose contents are readable by users other
+ * than the writer. That is what makes it useful (GitHub's limit is per IP, so
+ * sharing the cache is the only thing that helps a team on one NAT) and what
+ * makes its rules worth testing carefully.
+ */
+describe("import cache", () => {
+  // Slash-free, because a Firestore document id cannot contain `/`.
+  const KEY = "github_pr:facebook_react_123";
+  const good = (over: Record<string, unknown> = {}) => ({
+    title: "Fix the thing",
+    body: "The body of the pull request.",
+    source: "github_pr",
+    canonicalUrl: "https://github.com/facebook/react/pull/123",
+    fetchedAt: serverTimestamp(),
+    ...over,
+  });
+
+  it("accepts a well-formed entry", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(db.doc(`importCache/${KEY}`).set(good())).resolves.toBeUndefined();
+  });
+
+  it("lets a different signed-in user read it", async () => {
+    // The sharing is the point: this is what keeps a team on one NAT under the
+    // 60-per-hour ceiling.
+    const testEnv = requiresEmulator();
+    await testEnv.authenticatedContext(ALICE).firestore().doc(`importCache/${KEY}`).set(good());
+    const other = testEnv.authenticatedContext(MALLORY).firestore();
+    const snap = await other.doc(`importCache/${KEY}`).get();
+    // Client SDK: `exists` is a property. The admin/emulator `DocumentSnapshot`
+    // in other tests has it as a method, which is how this got written wrong.
+    expect(snap.exists).toBe(true);
+  });
+
+  it("denies an unauthenticated read", async () => {
+    const testEnv = requiresEmulator();
+    await testEnv.authenticatedContext(ALICE).firestore().doc(`importCache/${KEY}`).set(good());
+    const anon = testEnv.unauthenticatedContext().firestore();
+    await expect(anon.doc(`importCache/${KEY}`).get()).rejects.toThrow();
+  });
+
+  it("rejects a cache id that is not a canonical key", async () => {
+    /*
+     * Without this a client could store one PR's body under another PR's key,
+     * and every teammate importing the second would read the first. That is a
+     * cache-poisoning bug needing no attacker — just a typo in a key builder.
+     */
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    for (const bad of [
+      "random-id",
+      "github_pr:owner_repo",
+      "github_pr:owner_repo_abc",
+      "nope:o_r_1",
+    ]) {
+      await expect(
+        db.doc(`importCache/${bad}`).set(good()),
+        `${bad} should be rejected`
+      ).rejects.toThrow();
+    }
+  });
+
+  it("rejects a canonicalUrl that is not a github or gitlab url", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`importCache/${KEY}`).set(good({ canonicalUrl: "https://evil.tld/x" }))
+    ).rejects.toThrow();
+  });
+
+  it("rejects a source outside the two supported providers", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(db.doc(`importCache/${KEY}`).set(good({ source: "jira" }))).rejects.toThrow();
+  });
+
+  it("rejects a client-chosen fetchedAt", async () => {
+    // The TTL is computed from this. A client that can backdate it can keep a
+    // stale entry alive, or zero it to force a refetch storm on a shared IP.
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`importCache/${KEY}`).set(good({ fetchedAt: new Date("2020-01-01T00:00:00Z") }))
+    ).rejects.toThrow();
+  });
+
+  it("rejects an oversized body", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`importCache/${KEY}`).set(good({ body: "x".repeat(50_001) }))
+    ).rejects.toThrow();
+  });
+
+  it("rejects unknown keys", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`importCache/${KEY}`).set(good({ authorToken: "ghp_secret" }))
+    ).rejects.toThrow();
+  });
+
+  it("allows a refresh but not a rewrite into different content", async () => {
+    // Refreshing is how a stale entry is replaced. Changing the URL it points at
+    // is the poisoning case above, arriving through the update path.
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await db.doc(`importCache/${KEY}`).set(good());
+
+    await expect(
+      db.doc(`importCache/${KEY}`).set(good({ title: "Updated title" }))
+    ).resolves.toBeUndefined();
+
+    await expect(
+      db
+        .doc(`importCache/${KEY}`)
+        .set(good({ canonicalUrl: "https://github.com/someone/else/pull/9" }))
+    ).rejects.toThrow();
+  });
+
+  it("denies delete", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await db.doc(`importCache/${KEY}`).set(good());
+    await expect(db.doc(`importCache/${KEY}`).delete()).rejects.toThrow();
+  });
+});

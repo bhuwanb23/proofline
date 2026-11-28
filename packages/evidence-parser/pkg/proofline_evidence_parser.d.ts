@@ -2,6 +2,20 @@
 /* eslint-disable */
 
 /**
+ * Parses an Istanbul/NYC `json-summary` coverage report against a diff.
+ *
+ * `diff_file_paths_json` is a JSON array of paths the diff touched, e.g.
+ * `["src/auth/login.ts"]`. Intersecting the report with the diff is the whole
+ * point: a repository at 94% overall says nothing about the one file this
+ * handoff is about.
+ *
+ * Returns `{ ok: true, stats }` or `{ ok: false, error }`. Never panics — a
+ * malformed report is a user pasting the wrong file, which is a normal event
+ * and must not take down the parse of the rest of the evidence.
+ */
+export function parse_coverage_report(json_input: string, diff_file_paths_json: string): any;
+
+/**
  * Main entry point. Never panics: every failure becomes a `parseErrors` entry.
  */
 export function parse_evidence(diff_text: string, test_output: string): any;
@@ -14,6 +28,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly parse_coverage_report: (a: number, b: number, c: number, d: number) => any;
     readonly parse_evidence: (a: number, b: number, c: number, d: number) => any;
     readonly supported_formats: () => any;
     readonly version: (a: number) => void;

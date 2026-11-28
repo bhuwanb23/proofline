@@ -166,6 +166,7 @@ tests   2 passed, 2 failed, 4 total
 | "All unit tests are passing" | 2 failed of 4 | **CONTRADICTED** ✅ the money shot |
 | "The refresh token rotation has been implemented and tested" | test output shows it **failing** | **CONTRADICTED** ✅ |
 | "94% test coverage" | no coverage report in the evidence | UNSUPPORTED / UNKNOWN |
+| *(same claim, with a coverage report now pasted)* | report says 87.4% | **CONTRADICTED** |
 | "Auth module is complete and production-ready" | subjective degree | UNSUPPORTED |
 | "Deployed to staging environment" | no deployment evidence | UNSUPPORTED |
 | "Code reviewed and approved by the team lead" | no review evidence | UNSUPPORTED |

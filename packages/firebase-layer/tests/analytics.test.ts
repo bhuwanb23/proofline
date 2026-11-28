@@ -44,10 +44,17 @@ describe("analytics event catalog", () => {
     }
   });
 
-  it("carries exactly the 16 events the spec catalogues", () => {
-    // A literal list, deliberately duplicating the source. If someone adds an
-    // event, this test should be the thing that makes them stop and think
-    // whether the dashboards need updating too.
+  it("carries exactly the 17 events the spec catalogues", () => {
+    /*
+     * A literal list, deliberately duplicating the source. If someone adds an
+     * event, this test should be the thing that makes them stop and think
+     * whether the dashboards need updating too.
+     *
+     * 3.4 added `handoff_import_used` — the 17th, and the first one that
+     * describes where a handoff CAME FROM rather than what happened to it. It
+     * is here at all because the spec's requirement is to know which import
+     * method people use; without the event that questions is unanswerable.
+     */
     expect([...ANALYTICS_EVENTS].sort()).toEqual(
       [
         "claims_extracted",
@@ -57,6 +64,7 @@ describe("analytics event catalog", () => {
         "evidence_parsed",
         "extraction_failed",
         "handoff_exported",
+        "handoff_import_used",
         "handoff_verification_started",
         "new_handoff_started",
         "session_start_with_prior_handoffs",

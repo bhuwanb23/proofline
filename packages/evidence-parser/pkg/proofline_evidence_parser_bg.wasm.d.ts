@@ -1,6 +1,7 @@
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
+export const parse_coverage_report: (a: number, b: number, c: number, d: number) => any;
 export const parse_evidence: (a: number, b: number, c: number, d: number) => any;
 export const supported_formats: () => any;
 export const version: (a: number) => void;

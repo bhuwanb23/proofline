@@ -25,6 +25,22 @@ export const EVIDENCE_KINDS = [
   "suite_failed",
   "diff_truncated",
   "diff_empty",
+  /*
+   * 3.5.3 — coverage.
+   *
+   * Deliberately NOT folded into `test_failed`. A coverage gap is not a failing
+   * test: the tests passed, and 44% of a file never ran. Collapsing the two
+   * would inflate failure counts and make the "all tests pass" check disagree
+   * with the user's own CI — the one thing this product cannot afford to get
+   * wrong.
+   *
+   * `coverage_total` is the report's headline; `coverage_touched` is the
+   * intersection with the diff, which is the only part about THIS change;
+   * `coverage_gap` is a touched file under the threshold.
+   */
+  "coverage_total",
+  "coverage_touched",
+  "coverage_gap",
 ] as const;
 
 export const EvidenceKindSchema = z.enum(EVIDENCE_KINDS);
@@ -143,6 +159,69 @@ export const EvidenceResultSchema = z.object({
 });
 
 export type EvidenceResult = z.infer<typeof EvidenceResultSchema>;
+
+/* ------------------------------------------------------------------ */
+/* Coverage (3.5.3)                                                    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Per-file coverage for a file the diff touched.
+ *
+ * `linePct` is `null` — not 0 — when the file has no countable lines. A pure
+ * type-declaration file is unmeasurable, not unprepared, and treating the two
+ * the same would flag every `types.ts` in every repository as a gap. A flag
+ * that fires on everything is a flag nobody trusts.
+ */
+export const FileCoverageStatSchema = z.object({
+  path: z.string().min(1),
+  linePct: z.number().min(0).max(100).nullable(),
+  linesTotal: z.number().int().nonnegative().nullable(),
+  linesCovered: z.number().int().nonnegative().nullable(),
+  /** Branches taken, which lines hide: a covered line can have untaken branches. */
+  branchPct: z.number().min(0).max(100).nullable(),
+});
+
+export type FileCoverageStat = z.infer<typeof FileCoverageStatSchema>;
+
+/**
+ * The coverage parser's output, in the shape the spec asks for.
+ *
+ * `overallCoverage` is LINE coverage. That choice is forced: lines are the only
+ * category every Istanbul-compatible tool reports, and a headline figure that
+ * is sometimes statements and sometimes lines is not comparable week to week.
+ */
+export const CoverageStatsSchema = z.object({
+  overallCoverage: z.number().min(0).max(100).nullable(),
+  totalFiles: z.number().int().nonnegative(),
+  touchedFiles: z.array(FileCoverageStatSchema),
+  touchedFilesWithLowCoverage: z.array(FileCoverageStatSchema),
+  parseErrors: z.array(z.string()),
+});
+
+export type CoverageStats = z.infer<typeof CoverageStatsSchema>;
+
+/**
+ * Threshold below which a touched file is reported as a gap.
+ *
+ * 80% is the spec's number. It is a REPORTING threshold, not a verdict: it
+ * decides what the drawer shows, never what the juror concludes.
+ */
+export const LOW_COVERAGE_PCT = 80;
+
+/**
+ * The coverage kinds, as a subset of `EVIDENCE_KINDS`.
+ *
+ * Exported so the UI can ask "is this atom about coverage?" without string
+ * matching at each call site, and so adding a fourth coverage kind cannot be
+ * forgotten in one of those places.
+ */
+export const COVERAGE_ATOM_KINDS = ["coverage_total", "coverage_touched", "coverage_gap"] as const;
+
+export type CoverageAtomKind = (typeof COVERAGE_ATOM_KINDS)[number];
+
+export function isCoverageAtom(kind: EvidenceKind): kind is CoverageAtomKind {
+  return (COVERAGE_ATOM_KINDS as readonly string[]).includes(kind);
+}
 
 /**
  * A literal search the on-device model asks the deterministic layer to run.

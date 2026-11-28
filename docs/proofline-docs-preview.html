@@ -281,6 +281,12 @@ git diff main           # different: also shows changes on main since then</code
 <h2 id="the-rule-everything-else-follows">The rule everything else follows</h2>
 <p><strong>If a claim could not be checked by someone reading your diff and your test log, Proofline cannot check it either.</strong></p>
 <p>That is not a limitation of the AI. It is a limit on what evidence <em>is</em>. No amount of semantic reasoning can settle "the code is cleaner" from a diff.</p>
+<h2 id="filling-it-without-retyping-it">Filling it without retyping it</h2>
+<p>If your handoff starts life as a pull request, you do not have to copy its description by hand. Above the handoff field there is a link:</p>
+<blockquote>Import from a GitHub pull request or GitLab merge request</blockquote>
+<p>Paste the pull request URL (<code>https://github.com/owner/repo/pull/123</code> or <code>https://gitlab.com/owner/repo/-/merge_requests/123</code>) and the title and description fill the field for you. Public repositories only — no account, no token, nothing to authorise.</p>
+<p>It fetches <strong>the description, not your code</strong>. The diff and the test output are still yours to paste, because they are the evidence, and Proofline is built so that evidence arrives only because you chose to give it.</p>
+<p>A message you already sent a teammate — a standup update, a Slack summary — works as handoff text too. Paste it in; it is prose about what changed, which is exactly what this field wants.</p>
 <h2 id="what-tends-to-produce-verdicts">What tends to produce verdicts</h2>
 <h3 id="counts-and-totals">Counts and totals</h3>
 <blockquote>"All 512 tests pass." — checkable, because the log has a number "2 tests are failing." — checkable, and the claim admits it</blockquote>
@@ -295,8 +301,12 @@ git diff main           # different: also shows changes on main since then</code
 <div class="tw"><table><thead><tr><th>claim</th><th>why</th></tr></thead><tbody><tr><td>"Deployed to staging"</td><td>the deployment is not in the diff or the test log</td></tr><tr><td>"Reviewed by Sarah"</td><td>a human decision leaves no artifact here</td></tr><tr><td>"Code is clean and readable"</td><td>no deterministic measure</td></tr><tr><td>"50% faster than before"</td><td>unless the benchmark is in the test output</td></tr><tr><td>"Will add tests next sprint"</td><td>a claim about the future</td></tr></tbody></table></div>
 <p>These are not failures. UNSUPPORTED means <em>"this isn't in the evidence,"</em> which is true.</p>
 <h2 id="what-to-expect-with-coverage-claims">What to expect with coverage claims</h2>
-<p>A coverage number in your handoff is <strong>not checkable by Proofline today</strong>, because coverage reports are not parsed as evidence. A claim like "94% coverage" will come back UNSUPPORTED even if it is perfectly true.</p>
-<p>If you need coverage verified, that is a feature request, not a user error. Write the claim so it does not appear to be test evidence, or leave it out of the handoff you verify.</p>
+<p>A coverage number in your handoff is <strong>now checkable, if you provide the report</strong>. Paste your Istanbul/NYC <code>coverage-summary.json</code> alongside the diff and test output, and the number becomes evidence: Proofline reads it, intersects it with the files your diff touched, and can contradict a coverage claim that does not match.</p>
+<p>Without a report, the old behaviour still holds — "94% coverage" comes back UNSUPPORTED, because there is genuinely nothing to check it against.</p>
+<h3 id="what-coverage-still-cannot-tell-you">What coverage still cannot tell you</h3>
+<p>Coverage counts lines that <strong>executed</strong>. It does not show that anything was asserted about them:</p>
+<pre><code class="lang-js">it("rotates the token", () =&gt; { rotateToken() })   // 100% covered, 0 assertions</code></pre>
+<p>That test covers every line of <code>rotateToken</code> and proves nothing about rotation. So a high coverage number never means "this is tested well", and Proofline will not treat it as proof that a behaviour works. What it can do is the other direction: a touched file at 56% is real evidence against "this module is fully tested".</p>
 <h2 id="structure-one-claim-per-sentence">Structure: one claim per sentence</h2>
 <p>Long compound sentences get extracted as one claim, and then a partial match looks like a failure:</p>
 <blockquote><strong>Not checkable:</strong> "Implemented retry logic, added tests, and updated the docs, all passing."</blockquote>
