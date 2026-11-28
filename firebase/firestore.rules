@@ -68,6 +68,71 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
 
+    /*
+     * 3.3.1 — per-verdict feedback is a THIRD writer on a claim, and it is the
+     * narrowest of the three.
+     *
+     * The spec says the client writes `claims/{claimId}.userFeedback`. Done
+     * literally that is DENIED, because the claim update rule allow-lists the
+     * keys a writer may touch and `userFeedback` is not among them. Widening the
+     * allow-list is the obvious fix and the wrong one: that list exists to stop a
+     * client rewriting the evidence a verdict rests on, and every key added to it
+     * is a key an attacker can now vary.
+     *
+     * So feedback gets its own shape:
+     *   * it may change `userFeedback` and nothing else;
+     *   * it may only SET feedback, never clear it — a sentiment of `null`
+     *     fails the enum, so a client cannot erase its own 👎 and improve the
+     *     metric by editing history;
+     *   * the payload is four fields from closed sets, so a document cannot be
+     *     used as free storage.
+     *
+     * It deliberately does NOT require a verdict to exist. A user can reasonably
+     * complain that no verdict appeared, and requiring `verdict != null` would
+     * silently drop exactly that feedback.
+     *
+     * NOTE ON SYNTAX: Firestore rules have no ternary operator. The 👍/👎 shape
+     * check is spelled as two explicit disjuncts for that reason — an earlier
+     * version used `?:` and the file failed to compile with "Unexpected ')'",
+     * which took out all 59 rules tests at once rather than the two that were
+     * being edited.
+     */
+    function feedbackOnlyChange() {
+      return changedKeys().hasOnly(['userFeedback']);
+    }
+
+    function reasonableFeedback() {
+      return request.resource.data.userFeedback is map
+        && request.resource.data.userFeedback.keys().hasOnly(['sentiment', 'reason', 'detail', 'at'])
+        && request.resource.data.userFeedback.sentiment in ['positive', 'negative']
+        && (
+             request.resource.data.userFeedback.reason == null
+             || request.resource.data.userFeedback.reason in [
+                  'verdict_incorrect', 'evidence_insufficient', 'claim_extraction', 'other'
+                ]
+           )
+        && (
+             request.resource.data.userFeedback.detail == null
+             || (
+                  request.resource.data.userFeedback.detail is string
+                  && request.resource.data.userFeedback.detail.size() <= 1000
+                )
+           )
+        // A 👍 carries no reason and no text; a 👎 must carry a reason.
+        && (
+             request.resource.data.userFeedback.sentiment != 'positive'
+             || (
+                  request.resource.data.userFeedback.reason == null
+                  && request.resource.data.userFeedback.detail == null
+                )
+           )
+        && (
+             request.resource.data.userFeedback.sentiment != 'negative'
+             || request.resource.data.userFeedback.reason != null
+           )
+        && request.resource.data.userFeedback.at is string;
+    }
+
     // Caps that turn a 1 MiB document-limit failure — which surfaces to the user
     // as "something went wrong" — into a clear rule denial. The numbers are
     // generous: a claim is one sentence, and the abstraction is a paragraph.
@@ -167,38 +232,52 @@ service cloud.firestore {
         // handoffId, or createdAt: those constitute the evidence, and letting a
         // client rewrite them would let it manufacture the basis of a verdict.
         allow update: if ownsHandoff(handoffId)
+          // Evidence is immutable under every writer, feedback included.
           && request.resource.data.text == resource.data.text
           && request.resource.data.evidenceSummary == resource.data.evidenceSummary
           && request.resource.data.claimType == resource.data.claimType
           && request.resource.data.extractionSource == resource.data.extractionSource
           && request.resource.data.handoffId == resource.data.handoffId
           && request.resource.data.createdAt == resource.data.createdAt
-          && changedKeys().hasOnly([
-               'verdict',
-               'verdictSource',
-               'verdictReasoning',
-               'humanCorrected',
-               'originalVerdict',
-               'citedAtomIds',
-               'updatedAt'
-             ])
-          && request.resource.data.verdict in [
-               'SUPPORTED', 'CONTRADICTED', 'STALE', 'UNSUPPORTED', 'UNKNOWN'
-             ]
           && (
-               // the juror's write: first classification, or a retry
+               // ── writer 3: feedback (3.3.1) ────────────────────────────
+               // Touches `userFeedback` and nothing else. Checked first so it
+               // can never share a branch with a verdict writer.
                (
-                 request.resource.data.verdictSource == 'cloud'
-                 && request.resource.data.humanCorrected == false
-                 && request.resource.data.originalVerdict == null
+                 feedbackOnlyChange()
+                 && reasonableFeedback()
                )
                ||
-               // a human's write: must say so, and must preserve the original
-               // verdict so the report can show both
+               // ── writers 1 and 2: the juror, and a human override ──────
                (
-                 request.resource.data.verdictSource == 'human_override'
-                 && request.resource.data.humanCorrected == true
-                 && request.resource.data.originalVerdict != null
+                 changedKeys().hasOnly([
+                   'verdict',
+                   'verdictSource',
+                   'verdictReasoning',
+                   'humanCorrected',
+                   'originalVerdict',
+                   'citedAtomIds',
+                   'updatedAt'
+                 ])
+                 && request.resource.data.verdict in [
+                      'SUPPORTED', 'CONTRADICTED', 'STALE', 'UNSUPPORTED', 'UNKNOWN'
+                    ]
+                 && (
+                      // the juror's write: first classification, or a retry
+                      (
+                        request.resource.data.verdictSource == 'cloud'
+                        && request.resource.data.humanCorrected == false
+                        && request.resource.data.originalVerdict == null
+                      )
+                      ||
+                      // a human's write: must say so, and must preserve the
+                      // original verdict so the report can show both
+                      (
+                        request.resource.data.verdictSource == 'human_override'
+                        && request.resource.data.humanCorrected == true
+                        && request.resource.data.originalVerdict != null
+                      )
+                    )
                )
              );
 
@@ -240,6 +319,151 @@ service cloud.firestore {
      */
     match /users/{uid}/rateLimits/{action} {
       allow read, write: if false;
+    }
+
+    /*
+     * 3.3.5 — NPS responses, at `users/{uid}/nps/{surveyId}` as the spec asks.
+     *
+     * THE DOCUMENT ID IS THE ROUND, NOT A RANDOM ID.
+     *
+     * The obvious shape is `addDoc(...)` with an auto id, and it is wrong here:
+     * the survey is shown on sign-in, so a user who dismisses it and signs in
+     * again is shown it again, and an auto id means each showing can become its
+     * own response. A user who answers 3, then 9, then 6 has three responses and
+     * the last one is whichever came last — a score that depends on how many
+     * times someone logged in is not a measurement.
+     *
+     * So the id is the round (`mid` / `final`) and the doc is created once
+     * (`create`, never `update`). If a user changes their mind mid-round the
+     * write is denied, which is deliberate: an NPS that can be edited after the
+     * fact measures second thoughts, and the row that ends up in the dashboard
+     * is no longer the one the person meant.
+     *
+     * The cost of that choice is real and is not hidden: a user who taps 3 by
+     * accident cannot correct it. The UI therefore does NOT submit on tap — it
+     * shows the follow-up question (or a "Skip" for passives) and only writes
+     * when that second screen is confirmed. The rules enforce the invariant; the
+     * UI is responsible for not making the user pay for it.
+     */
+    match /users/{uid}/nps/{surveyId} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        // The id IS the round, so an unknown round cannot be filed.
+        && surveyId in ['mid', 'final']
+        && request.resource.data.keys().hasAll([
+             'score', 'surveyRound', 'createdAt'
+           ])
+        && request.resource.data.keys().hasOnly([
+             'score', 'surveyRound', 'followUpText', 'followUpKind', 'createdAt'
+           ])
+        // The id and the body must agree, or `mid` could hold a `final` answer
+        // and the mid-point read would silently include the final round.
+        && request.resource.data.surveyRound == surveyId
+        && request.resource.data.score is int
+        && request.resource.data.score >= 0
+        && request.resource.data.score <= 10
+        && request.resource.data.createdAt == request.time
+        && (
+             !('followUpText' in request.resource.data)
+             || request.resource.data.followUpText == null
+             || (request.resource.data.followUpText is string
+                 && request.resource.data.followUpText.size() <= 1000)
+           )
+        /*
+         * The band and the question must agree. A promoter (9–10) answering the
+         * detractor question, or a detractor (0–6) answering the promoter one,
+         * is a client bug — and it is the kind that produces a quote in the
+         * marketing deck that the person never said.
+         *
+         * Passives (7–8) are asked neither, so `followUpKind` must be null for
+         * them. Written as implications so that the null case cannot slip past
+         * a conjunction the way it did in the 3.3.1 rules.
+         */
+        && (request.resource.data.score < 9
+            || !('followUpKind' in request.resource.data)
+            || request.resource.data.followUpKind == null
+            || request.resource.data.followUpKind == 'promoter')
+        && (request.resource.data.score > 6
+            || !('followUpKind' in request.resource.data)
+            || request.resource.data.followUpKind == null
+            || request.resource.data.followUpKind == 'detractor')
+        && (request.resource.data.score < 7
+            || request.resource.data.score > 8
+            || !('followUpKind' in request.resource.data)
+            || request.resource.data.followUpKind == null);
+
+      // One response per round. See the comment above for why this is not an
+      // oversight, and what the UI must do to make it humane.
+      allow update, delete: if false;
+    }
+
+    /*
+     * 3.3.1 — the `feedback` collection.
+     *
+     * TOP-LEVEL, not a subcollection of the handoff, because the point of it is
+     * a query across all teams: "which verdict type is least accurate across the
+     * beta" cannot start from one owner's handoff.
+     *
+     * That makes it the first collection here holding user-authored free text
+     * reachable by a query, which is a materially different risk from anything
+     * already in this file. The rule is shaped around four consequences:
+     *
+     *  1. FREE TEXT IS ARBITRARY. `message` is whatever a user typed, including
+     *     HTML and script tags. It is capped at 4,000 characters here and it is
+     *     ESCAPED AT RENDER TIME by the Discord webhook. Never render it as
+     *     markup: a feedback channel that does is a stored-XSS delivery
+     *     mechanism aimed squarely at the team reading it.
+     *
+     *  2. A CLIENT-SET `teamId` IS A HINT, NOT AN AUTHORIZATION FACT. Clients set
+     *     their own teamId because there is no server session to derive it from,
+     *     so nothing is ever GRANTED on the basis of it. It exists for cohort
+     *     analysis and it is validated only for shape.
+     *
+     *  3. READ IS DENIED WITHOUT EXCEPTION — including to the author reading back
+     *     their own report. Allowing that would require `list`, and a `list`
+     *     filtered by userId still leaks document existence through query
+     *     errors. The UI confirms receipt instead, which is all the spec asks
+     *     for.
+     *
+     *  4. WRITES ARE APPEND-ONLY. No update, no delete, ever, by a client. A
+     *     record its author can edit after the team has read it is not a record.
+     *     `status` and `triagedAt` are the team's triage fields; naming them in
+     *     the create rule as fixed defaults is what stops a client submitting
+     *     `status: 'done'` and marking its own report resolved.
+     *
+     * `createdAt` must be `request.time`, not a client Date. This collection is
+     * what the 48-hour response SLA is measured against (Principle 5), and a
+     * client-chosen timestamp would let a team backdate a report out of breach.
+     */
+    match /feedback/{feedbackId} {
+      allow read: if false;
+
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.type in [
+             'bug', 'feature_request', 'verdict_accuracy', 'other'
+           ]
+        && request.resource.data.message is string
+        && request.resource.data.message.size() > 0
+        && request.resource.data.message.size() <= 4000
+        && request.resource.data.currentScreen is string
+        && request.resource.data.currentScreen.size() <= 200
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.status == 'new'
+        && request.resource.data.triagedAt == null
+        && (
+             !('teamId' in request.resource.data)
+             || (request.resource.data.teamId is string
+                 && request.resource.data.teamId.size() <= 64)
+           )
+        && request.resource.data.keys().hasOnly([
+             'userId', 'type', 'message', 'currentScreen',
+             'createdAt', 'status', 'triagedAt', 'teamId'
+           ]);
+
+      allow update, delete: if false;
     }
 
     /*
