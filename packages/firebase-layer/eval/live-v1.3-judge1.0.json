@@ -1,0 +1,94 @@
+{
+  "version": "v1.3",
+  "modelsUsed": ["gemini-3.5-flash"],
+  "generatedAt": "2026-11-28T10:06:00.864Z",
+  "predictions": [
+    {
+      "entryId": "seed-01-vitest-migration",
+      "extractedClaims": [
+        {
+          "text": "Migrated our test runner from Jest to Vitest.",
+          "claimType": "completion"
+        },
+        {
+          "text": "All 214 tests now pass",
+          "claimType": "test_result"
+        },
+        {
+          "text": "down from 3 minutes to 40 seconds",
+          "claimType": "test_result"
+        },
+        {
+          "text": "Removed the jest.config.js",
+          "claimType": "completion"
+        },
+        {
+          "text": "I did not touch the Cypress e2e suite",
+          "claimType": "completion"
+        }
+      ],
+      "verdicts": ["SUPPORTED", "SUPPORTED", "UNSUPPORTED", "SUPPORTED", "SUPPORTED"]
+    },
+    {
+      "entryId": "seed-02-flaky-retry",
+      "extractedClaims": [
+        {
+          "text": "finished the retry backoff work",
+          "claimType": "completion"
+        },
+        {
+          "text": "all tests pass",
+          "claimType": "test_result"
+        }
+      ],
+      "verdicts": ["SUPPORTED", "CONTRADICTED"]
+    },
+    {
+      "entryId": "seed-03-deploy-claim",
+      "extractedClaims": [
+        {
+          "text": "Shipped the payments service to production.",
+          "claimType": "deployment"
+        },
+        {
+          "text": "Tests were green before I left.",
+          "claimType": "test_result"
+        }
+      ],
+      "verdicts": ["UNSUPPORTED", "UNSUPPORTED"]
+    },
+    {
+      "entryId": "seed-04-review-approved",
+      "extractedClaims": [
+        {
+          "text": "Adds a debounce to the search input",
+          "claimType": "completion"
+        },
+        {
+          "text": "typing no longer fires a request per keystroke",
+          "claimType": "other"
+        },
+        {
+          "text": "Reviewer approved",
+          "claimType": "review_status"
+        },
+        {
+          "text": "merged",
+          "claimType": "review_status"
+        }
+      ],
+      "verdicts": ["SUPPORTED", "SUPPORTED", "UNSUPPORTED", "UNSUPPORTED"]
+    }
+  ],
+  "failures": [
+    {
+      "id": "seed-05-perf-regression",
+      "error": "HTTP 429: {\n  \"error\": {\n    \"code\": 429,\n    \"message\": \"You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. To monitor your current usage, head to: https://ai.dev/rate-limit. \\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, mode"
+    }
+  ],
+  "usage": {
+    "calls": 4,
+    "totalPromptTokens": 7848,
+    "totalOutputTokens": 876
+  }
+}

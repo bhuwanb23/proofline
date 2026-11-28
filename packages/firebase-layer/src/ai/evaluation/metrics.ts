@@ -226,11 +226,60 @@ export interface GateResult {
  * one: "we did not measure CONTRADICTED precision" is not evidence that it hits
  * 0.90, and the spec's whole point is not to proceed on unmeasured confidence.
  */
+/**
+ * The smallest run that can pass.
+ *
+ * ── WHY THIS EXISTS, AND THE BUG THAT FORCED IT ──────────────────────────
+ *
+ * `checkAccuracyTargets` was a pure threshold check with no idea how much data
+ * it had seen. A run interrupted after 4 of 9 handoffs (free-tier quota) printed
+ * `GATE: PASS` because those four happened to clear every threshold.
+ *
+ * That is the worst possible failure mode for a gate: the truncated run reports
+ * PASS, and the only signal that it was truncated is a coverage line a reader
+ * has to notice and interpret. A gate must not be satisfiable by a subset that
+ * is too small to mean anything.
+ *
+ * These are deliberately LOW bars — they exist to stop a partial run from
+ * claiming PASS, not to set a research standard. The dataset-coverage question
+ * (20 handoffs, ≤50% synthetic) is separate and tracked by `reportDiversity`,
+ * because a complete run of a thin dataset should still be able to score.
+ */
+export const MIN_GATE_CASES = { verdicts: 20, extractionTruePositives: 10 } as const;
+
 export function checkAccuracyTargets(
   extraction: ExtractionMetrics,
-  verdicts: VerdictMetrics
+  verdicts: VerdictMetrics,
+  /**
+   * Optional coverage, supplied by anything that scored a subset.
+   *
+   * Omitted by existing callers (including the unit tests) to keep this
+   * function's contract unchanged; the live script always supplies it.
+   */
+  coverage?: { scored: number; total: number }
 ): GateResult {
   const failures: string[] = [];
+
+  /*
+   * Coverage first. If the run was not the whole dataset, nothing else it says
+   * is a gate result — so the gate fails before any threshold is even looked at,
+   * and the message leads with the reason.
+   */
+  if (coverage !== undefined && coverage.scored < coverage.total) {
+    failures.push(
+      `incomplete run: ${coverage.scored}/${coverage.total} handoffs scored — a subset cannot pass the gate`
+    );
+  }
+  if (verdicts.cases < MIN_GATE_CASES.verdicts) {
+    failures.push(
+      `too few verdict cases: ${verdicts.cases} < ${MIN_GATE_CASES.verdicts} — not enough data to pass`
+    );
+  }
+  if (extraction.truePositives < MIN_GATE_CASES.extractionTruePositives) {
+    failures.push(
+      `too few extraction matches: ${extraction.truePositives} < ${MIN_GATE_CASES.extractionTruePositives}`
+    );
+  }
 
   const check = (label: string, value: number | null, target: number) => {
     if (value === null) {

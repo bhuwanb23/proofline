@@ -3,6 +3,7 @@ import { stalenessPromptNote } from "../staleness";
 import { EXTRACTION_V1_0 } from "./extraction-v1.0";
 import { EXTRACTION_V1_1 } from "./extraction-v1.1";
 import { EXTRACTION_V1_2 } from "./extraction-v1.2";
+import { EXTRACTION_V1_3 } from "./extraction-v1.3";
 
 /**
  * Prompt registry and builders.
@@ -166,6 +167,7 @@ export const EXTRACTION_PROMPTS: Readonly<Record<string, string>> = {
   "v1.0": EXTRACTION_V1_0,
   "v1.1": EXTRACTION_V1_1,
   "v1.2": EXTRACTION_V1_2,
+  "v1.3": EXTRACTION_V1_3,
 };
 
 /**

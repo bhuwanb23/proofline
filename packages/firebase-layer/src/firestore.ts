@@ -10,6 +10,7 @@ import {
   type Verdict,
   type VerdictSource,
 } from "@proofline/shared-types";
+import { NPS_FOLLOW_UP_MAX, type NpsRound, npsBand } from "@proofline/shared-types";
 import type { FirebaseApp } from "firebase/app";
 import {
   type Firestore,
@@ -78,9 +79,25 @@ function toIso(value: unknown): string {
   return new Date().toISOString();
 }
 
+const FEEDBACK_COLLECTION = "feedback";
+
+/** 3.3.1 — the four report types the rules accept, and the UI offers. */
+export const FEEDBACK_TYPES = ["bug", "feature_request", "verdict_accuracy", "other"] as const;
+export type FeedbackType = (typeof FEEDBACK_TYPES)[number];
+
+/** The claim's `userFeedback` field. Mirrors `reasonableFeedback()` in the rules. */
+export interface VerdictFeedbackDoc {
+  sentiment: "positive" | "negative";
+  reason: "verdict_incorrect" | "evidence_insufficient" | "claim_extraction" | "other" | null;
+  detail: string | null;
+  at: string;
+}
+
 const HANDOFF_COLLECTION = "handoffs";
 const CLAIMS_SUBCOLLECTION = "claims";
 const EXPORTS_SUBCOLLECTION = "exports";
+const USERS_COLLECTION = "users";
+const NPS_SUBCOLLECTION = "nps";
 
 /* ------------------------------------------------------------------ */
 /* Write                                                              */
@@ -353,6 +370,132 @@ export async function updateClaimVerdict(
   );
 }
 
+/**
+ * 3.3.1 — writes a 👍/👎 onto the claim it is about.
+ *
+ * The rules permit exactly one key on this path (`userFeedback`) and validate its
+ * four fields, so the object built here is the whole contract. In particular it
+ * must NOT be sent as a merge of anything else: `updateDoc` with a single dotted
+ * key is the only shape that satisfies `changedKeys().hasOnly(['userFeedback'])`.
+ *
+ * `at` is the client clock. That is acceptable here and would not be for the
+ * `feedback/` collection: this timestamp is only ever read for ordering inside
+ * one user's own document, whereas `feedback.createdAt` feeds the 48-hour
+ * response SLA and is therefore server-set. The asymmetry is deliberate.
+ */
+export async function setClaimFeedback(
+  db: Firestore,
+  params: {
+    handoffId: string;
+    claimId: string;
+    feedback: VerdictFeedbackDoc;
+  }
+): Promise<void> {
+  await updateDoc(
+    doc(db, HANDOFF_COLLECTION, params.handoffId, CLAIMS_SUBCOLLECTION, params.claimId),
+    { userFeedback: params.feedback }
+  );
+}
+
+/**
+ * 3.3.1 — writes a report to the top-level `feedback` collection.
+ *
+ * `createdAt` MUST be `serverTimestamp()`. The rule asserts
+ * `createdAt == request.time`, which only the sentinel satisfies — a client
+ * `Date` is denied. That is what makes the 48-hour response SLA in
+ * `packages/beta-metrics` measurable: a client-chosen timestamp would let a team
+ * file a report dated last week.
+ *
+ * `status: "new"` and `triagedAt: null` are written explicitly rather than
+ * omitted, because the rule names them. Omitting them would deny the write.
+ */
+export async function createFeedback(
+  db: Firestore,
+  params: {
+    userId: string;
+    type: FeedbackType;
+    message: string;
+    currentScreen: string;
+    teamId?: string;
+  }
+): Promise<string> {
+  const feedbackId = `fb_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  await setDoc(doc(db, FEEDBACK_COLLECTION, feedbackId), {
+    userId: params.userId,
+    type: params.type,
+    message: params.message,
+    currentScreen: params.currentScreen,
+    createdAt: serverTimestamp(),
+    status: "new",
+    triagedAt: null,
+    ...(params.teamId ? { teamId: params.teamId } : {}),
+  });
+  return feedbackId;
+}
+
+/* ------------------------------------------------------------------ */
+/* 3.3.5 — NPS                                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Writes one NPS response at `users/{uid}/nps/{round}`.
+ *
+ * ── THE DOC ID IS THE ROUND, AND THAT IS LOAD-BEARING ──────────────────────
+ *
+ * The survey is shown on sign-in, so a user who ignores it and comes back is
+ * shown it again. With an auto-generated id each showing could become its own
+ * response, and a user who answers 3, then 9, then 6 would end up with three
+ * rows where the score depends on how many times they logged in — which is not
+ * a measurement.
+ *
+ * Using the round as the id means the second write collides with the first and
+ * the rules deny it (`allow update: false`). That is the intended behaviour, and
+ * it puts a real obligation on the UI: DO NOT submit on the score tap. Show the
+ * follow-up, and write on the second confirmation. The rules enforce the
+ * invariant; the interface is responsible for the user never noticing it.
+ *
+ * `followUpKind` is derived from the score here rather than accepted from the
+ * caller, so a client cannot file a 10 as a detractor answer even by mistake —
+ * the rules would deny it anyway, but the type should not invite the bug.
+ */
+export async function submitNpsResponse(
+  db: Firestore,
+  params: {
+    userId: string;
+    score: number;
+    round: NpsRound;
+    followUpText?: string | null;
+  }
+): Promise<void> {
+  if (!Number.isInteger(params.score) || params.score < 0 || params.score > 10) {
+    throw new Error(`submitNpsResponse: score must be an integer 0–10, got ${params.score}`);
+  }
+  const band = npsBand(params.score);
+  /*
+   * Truncated HERE, not in the UI.
+   *
+   * The rules cap `followUpText` at 1,000 and a longer string is a
+   * PERMISSION_DENIED, which the user experiences as their survey quietly not
+   * saving after they wrote a paragraph. A length limit belongs on the path that
+   * writes the document, because that is the only place it cannot be forgotten
+   * by a second caller or a different textarea.
+   */
+  const text = (params.followUpText ?? "").trim().slice(0, NPS_FOLLOW_UP_MAX);
+  await setDoc(doc(db, USERS_COLLECTION, params.userId, NPS_SUBCOLLECTION, params.round), {
+    score: params.score,
+    surveyRound: params.round,
+    // A passive is asked neither question, so neither is stored. Absent rather
+    // than null keeps the rule's `!('followUpKind' in ...)` branch simple.
+    ...(band === "passive"
+      ? {}
+      : {
+          ...(text.length > 0 ? { followUpText: text } : {}),
+          followUpKind: band,
+        }),
+    createdAt: serverTimestamp(),
+  });
+}
+
 export async function createExport(
   db: Firestore,
   params: { handoffId: string; markdown: string; claimCount: number }
@@ -488,6 +631,34 @@ function parseHandoff(id: string, data: Record<string, unknown>): HandoffDoc {
   };
 }
 
+/**
+ * Normalises the claim's `userFeedback` field on the way out of Firestore.
+ *
+ * Returns `null` for anything unrecognisable rather than throwing. A malformed
+ * feedback object must not blank the results screen — the verdict is the
+ * payload, the feedback is an annotation, and an annotation that fails to parse
+ * gets dropped with the rest of the claim intact.
+ */
+function normalizeUserFeedback(raw: unknown): VerdictFeedbackDoc | null {
+  if (!raw || typeof raw !== "object") return null;
+  const value = raw as Record<string, unknown>;
+  const sentiment = value.sentiment;
+  if (sentiment !== "positive" && sentiment !== "negative") return null;
+  const reason =
+    typeof value.reason === "string" &&
+    ["verdict_incorrect", "evidence_insufficient", "claim_extraction", "other"].includes(
+      value.reason
+    )
+      ? (value.reason as VerdictFeedbackDoc["reason"])
+      : null;
+  return {
+    sentiment,
+    reason,
+    detail: typeof value.detail === "string" ? value.detail : null,
+    at: typeof value.at === "string" ? value.at : toIso(value.at),
+  };
+}
+
 function parseClaim(id: string, data: Record<string, unknown>): ClaimDoc {
   const candidate = {
     id,
@@ -502,6 +673,13 @@ function parseClaim(id: string, data: Record<string, unknown>): ClaimDoc {
     verdictReasoning: data.verdictReasoning ?? null,
     humanCorrected: data.humanCorrected ?? false,
     originalVerdict: data.originalVerdict ?? null,
+    /*
+     * 3.3.1. This parser is an explicit field whitelist, so a new claim field
+     * that is not named here is DROPPED — the write succeeds, the read forgets,
+     * and the widget re-renders as though the user never answered. There is no
+     * error anywhere; the feedback simply never appears after a reload.
+     */
+    userFeedback: normalizeUserFeedback(data.userFeedback),
     createdAt: toIso(data.createdAt),
     updatedAt: toIso(data.updatedAt),
   };

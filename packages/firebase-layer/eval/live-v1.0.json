@@ -1,0 +1,215 @@
+{
+  "version": "v1.0",
+  "judgement": "v1.0",
+  "modelsUsed": ["gemini-3.8-flash", "gemini-3.5-flash"],
+  "generatedAt": "2026-11-28T09:53:34.095Z",
+  "predictions": [
+    {
+      "entryId": "seed-01-vitest-migration",
+      "extractedClaims": [
+        {
+          "text": "Migrated our test runner from Jest to Vitest.",
+          "claimType": "completion"
+        },
+        {
+          "text": "All 214 tests now pass",
+          "claimType": "test_result"
+        },
+        {
+          "text": "down from 3 minutes to 40 seconds",
+          "claimType": "other"
+        },
+        {
+          "text": "Removed the jest.config.js",
+          "claimType": "completion"
+        },
+        {
+          "text": "Removed the two jest transforms we no longer need",
+          "claimType": "completion"
+        },
+        {
+          "text": "I did not touch the Cypress e2e suite",
+          "claimType": "completion"
+        },
+        {
+          "text": "it still runs on Jest",
+          "claimType": "other"
+        }
+      ],
+      "verdicts": [
+        "SUPPORTED",
+        "SUPPORTED",
+        "UNSUPPORTED",
+        "SUPPORTED",
+        "UNSUPPORTED",
+        "SUPPORTED",
+        "UNSUPPORTED"
+      ]
+    },
+    {
+      "entryId": "seed-02-flaky-retry",
+      "extractedClaims": [
+        {
+          "text": "finished the retry backoff work",
+          "claimType": "completion"
+        },
+        {
+          "text": "all tests pass",
+          "claimType": "test_result"
+        }
+      ],
+      "verdicts": ["UNSUPPORTED", "CONTRADICTED"]
+    },
+    {
+      "entryId": "seed-03-deploy-claim",
+      "extractedClaims": [
+        {
+          "text": "Shipped the payments service to production.",
+          "claimType": "deployment"
+        },
+        {
+          "text": "Tests were green before I left.",
+          "claimType": "test_result"
+        }
+      ],
+      "verdicts": ["UNSUPPORTED", "UNSUPPORTED"]
+    },
+    {
+      "entryId": "seed-04-review-approved",
+      "extractedClaims": [
+        {
+          "text": "Adds a debounce to the search input",
+          "claimType": "completion"
+        },
+        {
+          "text": "typing no longer fires a request per keystroke",
+          "claimType": "completion"
+        },
+        {
+          "text": "Reviewer approved and merged.",
+          "claimType": "review_status"
+        }
+      ],
+      "verdicts": ["SUPPORTED", "SUPPORTED", "UNSUPPORTED"]
+    },
+    {
+      "entryId": "seed-05-perf-regression",
+      "extractedClaims": [
+        {
+          "text": "the new query planner is in",
+          "claimType": "completion"
+        },
+        {
+          "text": "covered by 52 tests, all passing",
+          "claimType": "test_result"
+        },
+        {
+          "text": "The cache layer is behind a feature flag and is off by default.",
+          "claimType": "other"
+        },
+        {
+          "text": "the metrics dashboard still points at the old planner's numbers",
+          "claimType": "other"
+        },
+        {
+          "text": "I have not updated the runbook",
+          "claimType": "completion"
+        },
+        {
+          "text": "after this change I measured 210ms locally",
+          "claimType": "test_result"
+        }
+      ],
+      "verdicts": [
+        "SUPPORTED",
+        "SUPPORTED",
+        "SUPPORTED",
+        "UNSUPPORTED",
+        "UNSUPPORTED",
+        "UNSUPPORTED"
+      ]
+    },
+    {
+      "entryId": "seed-06-stale-migration",
+      "extractedClaims": [
+        {
+          "text": "Last week I completed the schema migration",
+          "claimType": "completion"
+        },
+        {
+          "text": "every table now has a tenant_id column",
+          "claimType": "completion"
+        },
+        {
+          "text": "the backfill ran clean",
+          "claimType": "test_result"
+        },
+        {
+          "text": "Nothing has changed since",
+          "claimType": "other"
+        }
+      ],
+      "verdicts": ["STALE", "UNSUPPORTED", "UNSUPPORTED", "UNSUPPORTED"]
+    },
+    {
+      "entryId": "seed-07-claim-question",
+      "extractedClaims": [
+        {
+          "text": "fixed the nil deref in the metrics exporter",
+          "claimType": "completion"
+        },
+        {
+          "text": "the exporter no longer crashes on start",
+          "claimType": "completion"
+        }
+      ],
+      "verdicts": ["SUPPORTED", "SUPPORTED"]
+    },
+    {
+      "entryId": "seed-08-bundle-size",
+      "extractedClaims": [
+        {
+          "text": "replacing the lodash barrel import with per-method imports in six files",
+          "claimType": "completion"
+        },
+        {
+          "text": "Main bundle went from 214kb to 188kb gzipped",
+          "claimType": "other"
+        },
+        {
+          "text": "all 340 tests pass",
+          "claimType": "test_result"
+        },
+        {
+          "text": "I did not touch the vendor chunk",
+          "claimType": "other"
+        }
+      ],
+      "verdicts": ["CONTRADICTED", "UNSUPPORTED", "SUPPORTED", "UNSUPPORTED"]
+    },
+    {
+      "entryId": "seed-09-flaky-suppression",
+      "extractedClaims": [
+        {
+          "text": "Skips the two flaky websocket tests",
+          "claimType": "completion"
+        },
+        {
+          "text": "Root cause was a race in the test harness, not the product",
+          "claimType": "other"
+        },
+        {
+          "text": "Suite is now fully green at 512 tests",
+          "claimType": "test_result"
+        }
+      ],
+      "verdicts": ["SUPPORTED", "UNSUPPORTED", "SUPPORTED"]
+    }
+  ],
+  "failures": [],
+  "usage": {
+    "calls": 9,
+    "totalPromptTokens": 12266,
+    "totalOutputTokens": 2330
+  }
+}

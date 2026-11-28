@@ -176,6 +176,8 @@ export interface DatasetScore {
   datasetVersion: string;
   promptVersion: string;
   entries: EntryScore[];
+  /** Entries scored vs entries in the dataset — a partial run must say so. */
+  coverage: { scored: number; total: number };
   extraction: ExtractionMetrics;
   verdicts: VerdictMetrics;
 }
@@ -191,10 +193,41 @@ export interface DatasetScore {
  */
 export function scoreDataset(
   dataset: AnnotationDataset,
-  predictions: EntryPrediction[]
+  predictions: EntryPrediction[],
+  /**
+   * Score ONLY entries that were actually run.
+   *
+   * ── THE BUG THIS FIXES, FOUND ON THE FIRST LIVE RUN ──────────────────────
+   *
+   * This function used to map over `dataset.entries`, scoring every entry
+   * whether or not the model had been asked about it. `scoreEntry` treats a
+   * missing prediction as "the model produced zero claims", so every unrun
+   * entry contributes pure false negatives.
+   *
+   * A `--limit 2` smoke test therefore reported:
+   *
+   *     Extraction  P 66.7%  R 18.2%  F1 28.6%   TP 6  FP 3  FN 27
+   *
+   * against a dataset whose nine entries hold 33 claims in total. Twenty-seven
+   * false negatives is exactly 33 minus the 6 it actually matched — i.e. the
+   * score was mostly a measurement of how many entries had NOT been run. A
+   * genuine model collapse and a truncated run were indistinguishable.
+   *
+   * That is the single most dangerous kind of metric bug: it produces a
+   * plausible, pessimistic, ACTIONABLE-looking number. The obvious reaction to
+   * "F1 28.6%" is to rewrite the prompt.
+   *
+   * Default preserves the old behaviour (score everything) so every existing
+   * caller and test is unaffected; a partial run opts in with
+   * `onlyPredicted: true` and the report then states the coverage it covered.
+   */
+  options: { onlyPredicted?: boolean } = {}
 ): DatasetScore {
   const byId = new Map(predictions.map((p) => [p.entryId, p]));
-  const entries = dataset.entries.map((e) => scoreEntry(e, byId.get(e.id)));
+  const scored = options.onlyPredicted
+    ? dataset.entries.filter((e) => byId.has(e.id))
+    : dataset.entries;
+  const entries = scored.map((e) => scoreEntry(e, byId.get(e.id)));
 
   const allExtractionCases = entries.flatMap((e) => e.extractionCases);
   const allVerdictCases = entries.flatMap((e) => e.verdictCases);
@@ -203,6 +236,14 @@ export function scoreDataset(
     datasetVersion: dataset.datasetVersion,
     promptVersion: dataset.labelledAgainstPrompt,
     entries,
+    /**
+     * How much of the dataset this score covers.
+     *
+     * Carried on the result rather than left to the caller to remember, because
+     * a partial score that does not say it is partial is a lie with a
+     * percentage sign on it.
+     */
+    coverage: { scored: entries.length, total: dataset.entries.length },
     extraction: computeExtractionMetrics(allExtractionCases),
     verdicts: computeVerdictMetrics(allVerdictCases),
   };
@@ -215,6 +256,14 @@ export function formatScorecard(score: DatasetScore): string {
 
   const lines: string[] = [
     `Prompt ${score.promptVersion} · dataset ${score.datasetVersion}`,
+    /*
+     * Coverage goes on line 2, above every number, and says PARTIAL in capitals
+     * when it is. A reader who sees only "Extraction F1 28.6%" has no way to
+     * know it described two of nine handoffs.
+     */
+    score.coverage.scored === score.coverage.total
+      ? `Coverage ${score.coverage.scored}/${score.coverage.total} handoffs (full dataset)`
+      : `Coverage ${score.coverage.scored}/${score.coverage.total} handoffs — **PARTIAL RUN, NOT A DATASET SCORE**`,
     "",
     `Extraction  P ${pct(score.extraction.precision)}  R ${pct(score.extraction.recall)}  F1 ${pct(score.extraction.f1)}`,
     `            TP ${score.extraction.truePositives}  FP ${score.extraction.falsePositives}  FN ${score.extraction.falseNegatives}`,

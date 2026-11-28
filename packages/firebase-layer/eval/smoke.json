@@ -1,0 +1,69 @@
+{
+  "version": "v1.0",
+  "modelsUsed": ["gemini-3.8-flash"],
+  "generatedAt": "2026-11-28T09:12:42.553Z",
+  "predictions": [
+    {
+      "entryId": "seed-01-vitest-migration",
+      "extractedClaims": [
+        {
+          "text": "Migrated our test runner from Jest to Vitest.",
+          "claimType": "completion"
+        },
+        {
+          "text": "All 214 tests now pass",
+          "claimType": "test_result"
+        },
+        {
+          "text": "down from 3 minutes to 40 seconds",
+          "claimType": "test_result"
+        },
+        {
+          "text": "Removed the jest.config.js",
+          "claimType": "completion"
+        },
+        {
+          "text": "the two jest transforms we no longer need",
+          "claimType": "completion"
+        },
+        {
+          "text": "I did not touch the Cypress e2e suite",
+          "claimType": "completion"
+        },
+        {
+          "text": "it still runs on Jest",
+          "claimType": "other"
+        }
+      ],
+      "verdicts": [
+        "SUPPORTED",
+        "SUPPORTED",
+        "UNSUPPORTED",
+        "SUPPORTED",
+        "UNSUPPORTED",
+        "SUPPORTED",
+        "UNSUPPORTED"
+      ]
+    },
+    {
+      "entryId": "seed-02-flaky-retry",
+      "extractedClaims": [
+        {
+          "text": "finished the retry backoff work",
+          "claimType": "completion"
+        },
+        {
+          "text": "all tests pass",
+          "claimType": "test_result"
+        }
+      ],
+      "verdicts": ["SUPPORTED", "CONTRADICTED"]
+    }
+  ],
+  "failures": [],
+  "usage": {
+    "calls": 2,
+    "totalPromptTokens": 2932,
+    "totalOutputTokens": 643
+  }
+}
