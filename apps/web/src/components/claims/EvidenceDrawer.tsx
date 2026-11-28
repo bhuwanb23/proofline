@@ -109,6 +109,7 @@ export function EvidenceDrawer({
   return (
     <dialog
       ref={ref}
+      data-testid="evidence-drawer"
       aria-label={`Evidence for the claim: ${claim.text}`}
       onClose={closeDrawer}
       className="ml-auto h-full max-h-none w-full max-w-lg overflow-y-auto border-l border-white/10 bg-slate-900 p-6 text-slate-300"
@@ -255,6 +256,8 @@ export function EvidenceDrawer({
       <Section
         title="Override verdict"
         subtitle="Disagree? Your correction is recorded alongside the model's."
+        /* Onboarding anchor (3.2.1 overlay 4) — see the `anchor` prop below. */
+        anchor="override-control"
       >
         <div className="rounded-lg bg-white/[0.03] p-3.5 ring-1 ring-white/10">
           <div className="grid grid-cols-2 gap-1.5">
@@ -311,14 +314,24 @@ function Section({
   subtitle,
   badge,
   children,
+  anchor,
 }: {
   title: string;
   subtitle?: string;
   badge?: React.ReactNode;
   children: React.ReactNode;
+  /**
+   * `data-onboarding` anchor for the guided tour.
+   *
+   * Put on the SECTION WRAPPER rather than on the buttons it contains: the tour
+   * points at "the override section", and anchoring a container means the
+   * highlight surrounds the whole control instead of one of five verdict
+   * buttons.
+   */
+  anchor?: string;
 }) {
   return (
-    <section className="mb-5">
+    <section className="mb-5" data-onboarding={anchor}>
       <div className="mb-1.5 flex items-start justify-between gap-2">
         <div>
           <h3 className="text-[11px] font-medium uppercase tracking-wide text-slate-400">

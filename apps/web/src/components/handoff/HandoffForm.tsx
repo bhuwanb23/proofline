@@ -27,16 +27,30 @@ export interface HandoffFormValues {
 export function HandoffForm({
   onSubmit,
   submitting,
+  initialValues,
 }: {
   onSubmit: (values: HandoffFormValues) => void;
   submitting: boolean;
+  /**
+   * Seed the fields, used by onboarding's "Try with sample data".
+   *
+   * `useState` initialisers run ONCE, so switching `initialValues` after mount
+   * would leave the fields untouched and the user staring at an empty form after
+   * clicking a button that promised to fill it. The parent handles that by
+   * remounting (see `key` in HomeScreen): a form whose contents were replaced
+   * underneath it also carries stale validation errors and a stale truncation
+   * banner, and remounting clears all three at once instead of resetting each.
+   */
+  initialValues?: HandoffFormValues;
 }) {
-  const [values, setValues] = useState<HandoffFormValues>({
-    title: "",
-    rawHandoffText: "",
-    rawDiffText: "",
-    rawTestOutput: "",
-  });
+  const [values, setValues] = useState<HandoffFormValues>(
+    initialValues ?? {
+      title: "",
+      rawHandoffText: "",
+      rawDiffText: "",
+      rawTestOutput: "",
+    }
+  );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const baseId = useId();
   const idFor = (key: string) => `${baseId}-${key}`;
@@ -101,7 +115,7 @@ export function HandoffForm({
     values.rawTestOutput.trim().length >= 1;
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
+    <form onSubmit={handleSubmit} data-testid="handoff-form" className="space-y-5">
       <Field
         id={idFor("handoff")}
         label="Handoff text"
@@ -114,6 +128,7 @@ export function HandoffForm({
       >
         <textarea
           id={idFor("handoff")}
+          data-testid="input-handoff"
           aria-invalid={Boolean(errors.rawHandoffText)}
           rows={6}
           /*
@@ -143,6 +158,7 @@ export function HandoffForm({
       >
         <textarea
           id={idFor("diff")}
+          data-testid="input-diff"
           aria-invalid={Boolean(errors.rawDiffText)}
           rows={8}
           maxLength={MAX_DIFF_CHARS}
@@ -166,6 +182,7 @@ export function HandoffForm({
       >
         <textarea
           id={idFor("tests")}
+          data-testid="input-tests"
           aria-invalid={Boolean(errors.rawTestOutput)}
           rows={6}
           maxLength={MAX_TEST_OUTPUT_CHARS}
@@ -180,7 +197,31 @@ export function HandoffForm({
       <input type="hidden" value={values.title} readOnly />
 
       {banner.level !== "none" ? (
-        <div
+        /*
+         * `role="status"` — found by the Phase 2.6.4 E2E test, which looked for
+         * the banner by ROLE and found nothing.
+         *
+         * The banner is the only place a user learns that their diff will be cut
+         * before it reaches the model, and that absence verdicts will therefore
+         * be capped at UNKNOWN. Without a live-region role it is purely visual:
+         * a screen-reader user pastes a 20,000-character diff, hears nothing, and
+         * submits believing the whole thing was analysed.
+         *
+         * `status` (polite) rather than `alert` (assertive) because this updates
+         * on nearly every keystroke once the input is large. An assertive region
+         * would interrupt the user continuously while they type the very text
+         * that triggers it.
+         *
+         * `<output>` rather than `<div role="status">`: it is the semantic
+         * element for this exact case, carries the implicit `status` role and
+         * polite politeness, and lint is right to insist. `aria-live` is still
+         * stated explicitly — several screen readers honour the attribute more
+         * reliably than the implicit default.
+         */
+        <output
+          aria-live="polite"
+          data-testid="truncation-banner"
+          data-level={banner.level}
           className={`rounded-lg px-3.5 py-3 text-xs leading-relaxed ring-1 ${
             banner.level === "critical"
               ? "bg-amber-500/10 text-amber-200 ring-amber-500/25"
@@ -204,7 +245,7 @@ export function HandoffForm({
               Learn more
             </button>
           </div>
-        </div>
+        </output>
       ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-5">
@@ -231,6 +272,7 @@ export function HandoffForm({
            * The reason is stated in the copy beside the button rather than only
            * in a tooltip, so a disabled control always explains itself.
            */
+          data-testid="verify-submit"
           disabled={!ready || submitting || !canStartVerification}
           className="rounded-lg bg-sky-500 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
         >

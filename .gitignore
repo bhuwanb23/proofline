@@ -17,6 +17,12 @@ functions/lib
 # `pnpm dev` with no Rust toolchain installed. Verified reproducible from a clean
 # build (24 bytes of metadata difference on a 107.8 kB binary).
 #
+# `wasm-pack` writes its own `pkg/.gitignore` containing a bare `*`, which
+# overrides every rule above. Fixing this at the root alone does NOT work:
+# `packages/evidence-parser/pkg/.gitignore` has to be deleted as part of the
+# build, or the WASM silently vanishes from the commit while the root file
+# claims otherwise. `scripts/build-wasm.sh` does that.
+#
 # The previous `pkg` rule ignored it. The failure that caused was silent and
 # perfectly matched the product's own thesis: the clone built, the app ran, and
 # the Rust parser was quietly never used — falling back to the TypeScript
@@ -65,3 +71,17 @@ coverage
 
 # Cache
 .turbo
+
+# Playwright output
+test-results
+playwright-report
+
+# Beta data (Phase 3)
+#
+# Raw event logs and human judgements contain team identifiers and verbatim
+# feedback quotes. This repository is public, so the data stays out of it. What IS
+# committed is the decision record: the numbers and the reasoning, without the
+# identities behind them. See beta/README.md.
+beta/*.json
+beta/*.synthetic.md
+!beta/schema/*.json

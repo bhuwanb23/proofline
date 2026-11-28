@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@proofline/beta-metrics": "workspace:^",
     "@proofline/evidence-parser": "workspace:^",
     "@proofline/firebase-layer": "workspace:^",
     "@proofline/shared-types": "workspace:^",

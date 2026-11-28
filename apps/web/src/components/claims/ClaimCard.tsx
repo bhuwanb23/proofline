@@ -1,5 +1,7 @@
+import type { NegativeReason } from "@proofline/beta-metrics";
 import type { ClaimDoc } from "@proofline/shared-types";
 import { AnimatePresence, motion } from "motion/react";
+import { VerdictFeedback } from "../feedback/VerdictFeedback";
 import { SourceBadge } from "./SourceBadge";
 import { ClassifyingBadge, VerdictBadge } from "./VerdictBadge";
 
@@ -16,15 +18,46 @@ export function ClaimCard({
   claim,
   index,
   onOpenEvidence,
+  onFeedback,
 }: {
   claim: ClaimDoc;
   index: number;
   onOpenEvidence: () => void;
+  onFeedback: (input: {
+    sentiment: "positive" | "negative";
+    reason: NegativeReason | null;
+    detail: string | null;
+  }) => Promise<void> | void;
 }) {
   const classifying = claim.verdict === null;
+  /*
+   * Feedback is only offered once a verdict exists.
+   *
+   * Deliberately NOT offered during classification: "was this verdict accurate"
+   * under a spinner invites the one answer that is always wrong, and 3.3.1's
+   * whole value is a signal about verdicts rather than about waiting.
+   */
+  const showFeedback = !classifying;
 
   return (
     <article
+      /*
+       * Phase 2.6.4 test hooks.
+       *
+       * `data-status` is the assertion target the spec names explicitly —
+       * waiting for `[data-testid="claim-card"][data-status="classified"]` to
+       * reach the expected count is how an E2E test waits for AI work WITHOUT a
+       * fixed sleep. A `waitForTimeout(5000)` would either be too short on a slow
+       * model call (flaky) or waste time on every run (slow), and it would not
+       * tell anyone how long processing actually took.
+       *
+       * `data-claim-id` lets a test open a specific claim's drawer without
+       * depending on render order.
+       */
+      data-testid="claim-card"
+      data-claim-id={claim.id}
+      data-status={classifying ? "classifying" : "classified"}
+      data-verdict={claim.verdict ?? "pending"}
       className={`group rounded-xl border p-4 transition-colors ${
         classifying
           ? "border-white/5 bg-slate-900/30"
@@ -68,14 +101,43 @@ export function ClaimCard({
               transition={{ duration: 0.2, ease: "easeOut" }}
             >
               {claim.verdict ? (
-                <VerdictBadge verdict={claim.verdict} corrected={claim.humanCorrected} />
+                /*
+                 * Onboarding anchors (3.2.1 step 3).
+                 *
+                 * `verdict-contradicted` is the preferred target for the first
+                 * coach mark — a red badge on a real claim is the most
+                 * persuasive thing on the screen. `verdict-any` is the fallback
+                 * used when this handoff produced no contradiction, so the
+                 * overlay can still explain the colour language instead of
+                 * pointing at nothing.
+                 *
+                 * Every matching card carries the anchor, and the tour resolves
+                 * it with `querySelector`, which returns the first in DOM order —
+                 * i.e. the first contradicted claim on the page, which is the
+                 * right one to point at. Marking only index 0 would fail on a
+                 * handoff whose only contradiction is claim four.
+                 */
+                <span
+                  data-onboarding={
+                    claim.verdict === "CONTRADICTED"
+                      ? "verdict-contradicted"
+                      : index === 0
+                        ? "verdict-any"
+                        : undefined
+                  }
+                >
+                  <VerdictBadge verdict={claim.verdict} corrected={claim.humanCorrected} />
+                </span>
               ) : (
                 <ClassifyingBadge />
               )}
             </motion.div>
           </AnimatePresence>
 
-          <SourceBadge source={claim.extractionSource} size="sm" />
+          {/* Onboarding anchor (3.2.1 overlay 3) — the "where did AI run" badge. */}
+          <span data-onboarding={index === 0 ? "source-badges" : undefined}>
+            <SourceBadge source={claim.extractionSource} size="sm" />
+          </span>
         </div>
       </div>
 
@@ -87,12 +149,17 @@ export function ClaimCard({
 
       <button
         type="button"
+        data-onboarding={index === 0 ? "view-evidence" : undefined}
         onClick={onOpenEvidence}
         disabled={classifying}
         className="mt-2.5 text-[11px] text-slate-500 transition enabled:hover:text-sky-400 disabled:opacity-40"
       >
         View evidence →
       </button>
+
+      {showFeedback ? (
+        <VerdictFeedback current={claim.userFeedback?.sentiment ?? null} onSubmit={onFeedback} />
+      ) : null}
     </article>
   );
 }

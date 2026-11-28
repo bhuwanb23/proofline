@@ -106,22 +106,54 @@ docs/                      architecture, strategy, verified facts
 
 ## Status
 
-**Phase 1 — all 17 steps built. Phase 2 — hardened.** The full flow exists: paste handoff + diff
-+ test output, on-device claim extraction, deterministic evidence parsing, cloud verdicts on
-abstracted evidence only, human override, and corrected Markdown export. Phase 2 added no features;
-it made the existing ones survive real input (see `docs/18`).
+**Phase 1 — all 17 steps built. Phase 2 — hardened. Phase 3 — instrumented, not yet run.**
+The full flow exists: paste handoff + diff + test output, on-device claim extraction, deterministic
+evidence parsing, cloud verdicts on abstracted evidence only, human override, and corrected Markdown
+export. Phase 2 added no features; it made the existing ones survive real input (see `docs/18`).
+Phase 3 is the beta: `packages/beta-metrics` measures activation, week-2 retention, judge-verified
+accuracy and NPS against thresholds written before the first invite, and turns them into a GO /
+ITERATE / INSUFFICIENT_DATA decision record. It also measures the **Beta Agreement in both
+directions** — the user's commitments (3 handoffs/week, 50% feedback coverage, monthly interview)
+and ours (48-hour bug response, whose breaches it names) — because an agreement where only one
+side's failures are visible is a usage report, not an agreement. **That instrument is built and
+tested; the beta itself has not been recruited** (`docs/24` §10 says so plainly).
 
-**Verified:** 574 tests — 546 unit across six packages, 16 end-to-end assertions against the exact
-demo inputs, and 12 Rust unit tests — lint and typecheck clean across seven workspaces, production
-build 73.19 kB app JS + 59.22 kB WASM + 6.47 kB CSS gzipped. The Rust parser and the TypeScript
-reference agree exactly across 33 fixtures, checked by a parity gate that runs on every build; the
-Firestore rules are verified adversarially, including by mutation testing — and where two mutations
+Onboarding (3.2) is built: a three-step guided first run whose sample is the Phase 1 fixture
+verbatim, whose seven beats are recorded as a state machine with a version and a `skippedAt`
+marker, and whose four coach marks are *resolved against the DOM at the moment they are needed* —
+a tour that points at an empty space because this handoff produced no CONTRADICTED verdict is
+worse than no tour. `docs/25` documents where the spec's description of its own sample data is
+wrong.
+
+**Verified:** 742 tests — 635 unit across six packages, 25 function tests (16 of them against a live
+Firestore emulator), 16 assertions over the exact demo inputs, **39 Rust native + 8 Rust WASM
+binding** tests, and **21 Playwright browser tests** — lint and typecheck clean across eight
+workspaces plus the build scripts, production build 73.55 kB app JS + 57.92 kB WASM + 6.50 kB CSS
+gzipped. The whole suite excluding E2E runs in **18.5 s**, well inside the 5-minute CI budget.
+
+`pnpm test` needs a Firestore emulator (36 rules tests throw without one, by design — a
+security suite that skips silently reports coverage that does not exist). `pnpm test:unit`
+runs the emulator-free subset: 599 tests. Both counts are stated because the difference
+between them is the difference between testing the rules and believing you did.
+
+Writing the Phase 2.6 test list against the spec's stated expectations found **five real defects**
+that every earlier green suite had missed: `filesChanged` counted paths instead of files (a rename
+reported 2 files), the Rust and TypeScript parsers truncated diffs at 50,000 vs 5,000 lines, the
+GitHub-Actions summary parser only understood one word order and turned a known failure count into
+"unknown", a failed submit silently did nothing, and the truncation warning was invisible to screen
+readers. All five are fixed and pinned — see `docs/23` §2.
+
+The Rust parser and the TypeScript reference agree exactly across 33 fixtures, checked by a parity
+gate that runs on every build; the Firestore rules are verified adversarially, including by mutation
+testing — and where two mutations
 survived because the checks are genuinely redundant, the rules file says so instead of the tests
 pretending otherwise. Deployment runs `pnpm verify:build` before publishing and **fails the deploy**
 if a debug-token pathway or a missing attestation path reaches the bundle.
 
-**Not verified:** no page has been rendered, no AI call has executed, no Firebase project has been
-contacted, nothing has been deployed, and no video has been recorded. Those steps need a browser,
+**Not verified:** no AI call has executed, no Firebase project has been contacted, nothing has been
+deployed, and no video has been recorded. Pages ARE now rendered — 11 Playwright tests drive the real
+app in Chromium — but no test reaches the model, so the AI flow and the human-override flow are
+covered only piecewise. Those steps need a browser,
 a real project, and Gemini Nano — see `docs/13`–`docs/15` for the runbooks that close the gap, and
 `docs/18` for the precise list of what that leaves untested.
 
@@ -162,7 +194,13 @@ is missing and §7 lists what must be prioritised in Phase 3.
 | `docs/20-phase2-staleness-prompt-refinement.md` | Staleness detection, prompt versioning, the evaluation harness — and the honest boundary: what accuracy could not be measured here, and why |
 | `docs/21-phase2-performance-baseline.md` | The T0–T12 timing framework, six optimisations, the WASM size target it misses and why, and three of six budgets left unmeasured |
 | `docs/22-phase2-security-hardening.md` | App Check Enterprise (and the 0.3 threshold that is a console setting, not code), the rules mutation matrix, the fail-closed rate limiter, input caps as refusals, and §7: what this phase does **not** protect against |
+| `docs/23-phase2-testing-infrastructure.md` | Rust native + WASM binding tests, the emulator-backed integration suite, Playwright, the 9-job CI pipeline — and a gate audit that marks six items as **not done** rather than glossing them |
 | `docs/18-phase2-hardening.md` | Phase 2: the error taxonomy, nine diff formats, Nano's five failures, hardened Firestore rules with mutation testing, measured performance — and what is still not guaranteed |
+| `docs/24-phase3-beta.md` | The beta instrument: the four metrics and the traps each one is built to avoid, pre-registered thresholds, the GO/ITERATE/INSUFFICIENT_DATA decision function, screening for the 3.1.2 form, the two-sided Beta Agreement, the Discord plan and its three corrections, the report pipeline — and a status table that separates "instrument built" from "beta not started" |
+| `docs/25-phase3-onboarding.md` | The 3.2 guided first run: the state machine (version, skip position, resume), DOM-resolved coach marks that skip rather than point at nothing, the emoji-without-a-font failure that made steps 1 and 3 unreadable, and an explicit table of what only a live model could prove |
+| `docs/26-live-accuracy-measurement.md` | The first live-model measurement (and the second): 84.8% extraction / 71.4% verdicts under v1.0, 87.9% / 79.3% under v1.3 — both below the gate — the eight wrong verdicts read individually, the `gemini-3.8-flash` 503 problem, and the truncated run that printed `GATE: PASS` |
+| `docs/27-onboarding-video.md` | The 90-second script, revised: the spec's privacy line is not true of the shipped fallback path, the CTA names a button that does not exist, and "Contradictory" is not the shipped spelling |
+| `docs/28-test-flakiness-and-ci.md` | Two perf tests that measured the machine, not the parser; a devDependency invoked but never installed; and two CI jobs written to fail in opposite directions. Includes the fifteen-run reproduction and why the tempting fix (raise the budget) would have hidden the regression |
 | `scripts/rust-env.sh` | Rust toolchain environment; source before `build:wasm` |
 
 ## License

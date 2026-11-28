@@ -1,8 +1,9 @@
 import { signOutForApp } from "@proofline/firebase-layer";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useConnectivity } from "../../hooks/useConnectivity";
 import { useAuthStore } from "../../store/authStore";
+import { FeedbackDialog } from "../feedback/FeedbackDialog";
 import { ConnectionBanner } from "./ConnectionBanner";
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -20,6 +21,7 @@ export function AppShell({ children }: { children: ReactNode }) {
    */
   useConnectivity(null);
   const navigate = useNavigate();
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
 
   const handleSignOut = async () => {
     if (!offlineDemo) {
@@ -50,6 +52,21 @@ export function AppShell({ children }: { children: ReactNode }) {
                 Demo mode · no Firebase
               </span>
             ) : null}
+            {/*
+              3.3.1 — persistent, on every screen.
+              The spec asks for a button "throughout the app". It sits in the
+              header rather than floating, so it never overlaps a verdict badge
+              or the evidence drawer, and it is present in demo mode too — a
+              bug found in demo is still a bug.
+            */}
+            <button
+              type="button"
+              data-testid="btn-send-feedback"
+              onClick={() => setFeedbackOpen(true)}
+              className="rounded-md px-2 py-1 text-slate-400 ring-1 ring-white/10 transition hover:bg-white/5 hover:text-slate-200"
+            >
+              Send feedback
+            </button>
             {user?.displayName ? (
               <span className="hidden sm:inline">{user.displayName}</span>
             ) : null}
@@ -67,6 +84,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       <ConnectionBanner />
 
       <main className="mx-auto max-w-5xl px-5 py-10">{children}</main>
+
+      {feedbackOpen ? <FeedbackDialog onClose={() => setFeedbackOpen(false)} /> : null}
 
       <footer className="mx-auto max-w-5xl px-5 pb-10 text-[11px] text-slate-600">
         Proofline verifies handoff claims against deterministic evidence. Evidence is minted by
