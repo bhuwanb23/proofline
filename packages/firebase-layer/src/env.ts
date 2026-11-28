@@ -63,6 +63,18 @@ export function getRecaptchaSiteKey(): string | undefined {
   return opt("VITE_APPCHECK_RECAPTCHA_SITE_KEY");
 }
 
+/**
+ * Which reCAPTCHA product the site key belongs to (Phase 2.5.1).
+ *
+ * Defaults to `enterprise`. The migration leaves v3 as an option rather than
+ * deleting it so a project that has not yet created an Enterprise key keeps
+ * working through a deploy instead of 401ing.
+ */
+export function getRecaptchaProduct(): "enterprise" | "v3" {
+  const raw = opt("VITE_APPCHECK_RECAPTCHA_PRODUCT");
+  return raw === "v3" ? "v3" : "enterprise";
+}
+
 export function getAppEnv(): "development" | "production" | "test" {
   const raw = opt("VITE_APP_ENV");
   if (raw === "production" || raw === "test") return raw;

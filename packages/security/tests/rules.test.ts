@@ -577,3 +577,161 @@ describe("exports are server-only", () => {
     ).rejects.toThrow();
   });
 });
+
+/* ------------------------------------------------------------------ */
+/* The spec's six adversarial cases, mapped 1:1 (Phase 2.5.2)         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * WHY THIS SECTION EXISTS WHEN THE CASES ABOVE ALREADY PASS.
+ *
+ * `docs/16` is the submission's disclosure of pre-existing work, and it has to
+ * say "these six attacks are covered" in a way a reader can check. The tests
+ * above cover four of them inside larger describe blocks, under names that
+ * describe the mechanism rather than the attack. A reviewer cross-referencing
+ * the spec would have to read every test body to confirm coverage.
+ *
+ * These six are named after the spec's own numbering so the mapping is a
+ * lookup, not an argument. Where a case duplicates an earlier test, that is
+ * deliberate: a security suite that is cheap to run is worth duplicating four
+ * assertions for, and a rename of the earlier test cannot silently drop the
+ * claim.
+ */
+
+describe("2.5.2 adversarial matrix — the six named cases", () => {
+  it("Test 1: reading another user's handoff is denied", async () => {
+    const testEnv = requiresEmulator();
+    await seedHandoff(ALICE);
+    const mallory = testEnv.authenticatedContext(MALLORY).firestore();
+    await expect(mallory.doc(`handoffs/${HANDOFF}`).get()).rejects.toThrow();
+  });
+
+  it("Test 2: writing an arbitrary field on a claim is denied", async () => {
+    /*
+     * `evidenceSummary` is the one to attack: it is what the juror reads. A
+     * client that can rewrite it after the fact can make any verdict defensible
+     * in a screenshot, which defeats the point of storing the evidence summary
+     * at all.
+     */
+    const testEnv = requiresEmulator();
+    await seedHandoff(ALICE);
+    await seedClaim();
+    const alice = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      alice.doc(`handoffs/${HANDOFF}/claims/c1`).update({
+        evidenceSummary: "the reviewer approved this change",
+        updatedAt: "2026-11-27T00:01:00.000Z",
+      })
+    ).rejects.toThrow();
+  });
+
+  it("Test 3: transferring ownership is denied", async () => {
+    // A handoff is evidence of what one person did. Handing it to another
+    // account would make the ownerUid field a lie for every downstream reader,
+    // including the export function's auth check.
+    const testEnv = requiresEmulator();
+    await seedHandoff(ALICE);
+    const alice = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      alice.doc(`handoffs/${HANDOFF}`).update({
+        ownerUid: MALLORY,
+        updatedAt: "2026-11-27T00:01:00.000Z",
+      })
+    ).rejects.toThrow();
+  });
+
+  it("Test 4: an unauthenticated create is denied", async () => {
+    const testEnv = requiresEmulator();
+    const anon = testEnv.unauthenticatedContext().firestore();
+    await expect(
+      anon.collection("handoffs").doc("anon").set({
+        ownerUid: "nobody",
+        title: "anon",
+        createdAt: "2026-11-27T00:00:00.000Z",
+        status: "draft",
+      })
+    ).rejects.toThrow();
+  });
+
+  it("Test 5: creating a handoff with another user's UID is denied", async () => {
+    const testEnv = requiresEmulator();
+    const mallory = testEnv.authenticatedContext(MALLORY).firestore();
+    await expect(
+      mallory.collection("handoffs").doc("planted").set({
+        ownerUid: ALICE,
+        title: "planted",
+        createdAt: "2026-11-27T00:00:00.000Z",
+        status: "draft",
+      })
+    ).rejects.toThrow();
+  });
+
+  it("Test 6: reading claims under another user's handoff is denied", async () => {
+    /*
+     * The subtle one. Claim rules call `ownsHandoff(handoffId)`, which performs a
+     * `get()` on the parent — so this tests that the INDIRECT check works, not
+     * merely that the parent document itself is unreadable. A rule that only
+     * guarded the parent would leave every claim exposed to anyone who guessed
+     * the id.
+     */
+    const testEnv = requiresEmulator();
+    await seedHandoff(ALICE);
+    await seedClaim();
+    const mallory = testEnv.authenticatedContext(MALLORY).firestore();
+    await expect(mallory.doc(`handoffs/${HANDOFF}/claims/c1`).get()).rejects.toThrow();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Rate-limit counters are server-only                                */
+/* ------------------------------------------------------------------ */
+
+describe("rate limit counters", () => {
+  it("denies a client read of its own rate limit", async () => {
+    const testEnv = requiresEmulator();
+    const alice = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(alice.doc(`users/${ALICE}/rateLimits/generateExport`).get()).rejects.toThrow();
+  });
+
+  it("denies a client write that would reset its own budget", async () => {
+    /*
+     * THE WHOLE POINT OF THE RULE. If a client could write this document, the
+     * limit would be advisory: the abusive caller that the limit exists to stop
+     * is exactly the caller willing to send one extra `set()` first.
+     */
+    const testEnv = requiresEmulator();
+    const alice = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      alice.doc(`users/${ALICE}/rateLimits/generateExport`).set({
+        callCount: 0,
+        windowStart: new Date(),
+      })
+    ).rejects.toThrow();
+  });
+
+  it("denies one user writing another user's counter", async () => {
+    const testEnv = requiresEmulator();
+    const mallory = testEnv.authenticatedContext(MALLORY).firestore();
+    await expect(
+      mallory.doc(`users/${ALICE}/rateLimits/generateExport`).set({ callCount: 0 })
+    ).rejects.toThrow();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Deny-by-default                                                        */
+/* ------------------------------------------------------------------ */
+
+describe("unlisted collections are denied", () => {
+  it("denies a read of a collection with no rule", async () => {
+    const testEnv = requiresEmulator();
+    const alice = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(alice.doc("secrets/anything").get()).rejects.toThrow();
+  });
+
+  it("denies a write to a collection with no rule", async () => {
+    const testEnv = requiresEmulator();
+    const alice = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(alice.doc("secrets/anything").set({ a: 1 })).rejects.toThrow();
+  });
+});

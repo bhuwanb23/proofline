@@ -106,6 +106,12 @@ service cloud.firestore {
       // they did not like.
       allow update: if isSignedIn()
         && resource.data.ownerUid == request.auth.uid
+        // Defence in depth, and NOT the load-bearing check for ownership
+        // transfer. `changedKeys().hasOnly([...])` below already excludes
+        // `ownerUid`, so removing this line fails no test — verified by mutation.
+        // Kept because the explicit form states the intent at the point where a
+        // reader looks for it, and because `hasOnly` is a list someone may
+        // extend.
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.createdAt == resource.data.createdAt
         && (
@@ -212,6 +218,47 @@ service cloud.firestore {
         allow read: if ownsHandoff(handoffId);
         allow write: if false;
       }
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Rate limits — server-only counters (Phase 2.5.3)                  */
+    /* ---------------------------------------------------------------- */
+
+    /*
+     * Written exclusively by `consumeRateLimit` in the Cloud Functions, which
+     * run with the Admin SDK and bypass these rules.
+     *
+     * `allow write: if false` is the whole security argument, so it is worth
+     * being explicit about what a client write would cost: zeroing
+     * `callCount`, or moving `windowStart` forward, resets the limit. A limit a
+     * client can reset is not a limit — it is a suggestion that the abusive
+     * client is invited to edit.
+     *
+     * The read is also denied. The counter is not secret, but it is not the
+     * client's business either, and every extra readable path is one more place
+     * a rules mistake can matter.
+     */
+    match /users/{uid}/rateLimits/{action} {
+      allow read, write: if false;
+    }
+
+    /*
+     * Deny by default, explicitly — and honestly: this block is DOCUMENTATION,
+     * not enforcement.
+     *
+     * Mutation testing established that deleting it changes nothing: Firestore's
+     * default for a path with no matching rule is already deny, so the two
+     * `secrets/*` tests pass either way. It is kept because it makes the default
+     * visible to someone adding a collection, and because a rule file that
+     * silently relies on an unwritten platform behaviour is one refactor away
+     * from a rule file that relies on nothing.
+     *
+     * Recorded rather than quietly counted as a covered case — a rule that no
+     * test can distinguish from its own absence should not be described as
+     * tested.
+     */
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

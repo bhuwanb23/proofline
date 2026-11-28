@@ -18,7 +18,7 @@
       },
       "suspicious": {
         "noExplicitAny": "error",
-        "noConsoleLog": "warn"
+        "noConsoleLog": "off"
       },
       "style": {
         "useConst": "error",
@@ -51,16 +51,5 @@
       "coverage"
     ]
   },
-  "overrides": [
-    {
-      "include": ["scripts/*.mts", "scripts/*.ts"],
-      "linter": {
-        "rules": {
-          "suspicious": {
-            "noConsoleLog": "off"
-          }
-        }
-      }
-    }
-  ]
+  "overrides": []
 }

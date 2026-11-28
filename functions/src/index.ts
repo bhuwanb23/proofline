@@ -3,6 +3,7 @@ import { FieldValue, type Firestore, getFirestore } from "firebase-admin/firesto
 import { logger } from "firebase-functions";
 import { onDocumentCreated, onDocumentUpdated } from "firebase-functions/v2/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { RATE_LIMITS, consumeRateLimit } from "./rate-limit.js";
 import { type ReportClaim, buildReportMarkdown } from "./report.js";
 
 /**
@@ -164,6 +165,35 @@ export const generateExport = onCall(
     const uid = request.auth?.uid;
     if (!uid) {
       throw new HttpsError("unauthenticated", "Sign in to export a report.");
+    }
+
+    /*
+     * Rate limit FIRST — before the handoff read, before the claims read, before
+     * any work.
+     *
+     * The point of the limit is to bound cost, and the costliest part of this
+     * function is the reads plus the report build. Checking after them would
+     * still charge a full invocation, a full handoff read and a full claims read
+     * for every refused call, which is most of what an attacker in a loop is
+     * buying. It also means a refused call never touches another user's data.
+     *
+     * This runs after the auth check and before everything else, so an
+     * unauthenticated attacker cannot consume a user's budget and a user who is
+     * out of budget cannot make this function read anything at all.
+     */
+    const limit = await consumeRateLimit(db, { uid, action: "generateExport" });
+    if (!limit.allowed) {
+      /*
+       * `resource-exhausted` rather than `permission-denied`: the SDK treats it
+       * as retryable-elsewhere and the client can distinguish "slow down" from
+       * "you are not allowed", which are different messages to show a user.
+       * The reset time goes in the payload so the UI can say WHEN, not just no.
+       */
+      throw new HttpsError(
+        "resource-exhausted",
+        "You have generated 20 exports in the last hour. Please wait before exporting again.",
+        { resetAt: limit.resetAt, limit: RATE_LIMITS.generateExport.limit }
+      );
     }
 
     const data = (request.data ?? {}) as GenerateExportRequest;

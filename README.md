@@ -111,11 +111,14 @@ docs/                      architecture, strategy, verified facts
 abstracted evidence only, human override, and corrected Markdown export. Phase 2 added no features;
 it made the existing ones survive real input (see `docs/18`).
 
-**Verified:** 522 tests — 494 unit across five packages, 16 end-to-end assertions against the exact
-demo inputs, and 12 Rust unit tests — lint and typecheck clean across six workspaces, production
-build 72.71 kB app JS + 59.22 kB WASM + 6.47 kB CSS gzipped. The Rust parser and the TypeScript
+**Verified:** 574 tests — 546 unit across six packages, 16 end-to-end assertions against the exact
+demo inputs, and 12 Rust unit tests — lint and typecheck clean across seven workspaces, production
+build 73.19 kB app JS + 59.22 kB WASM + 6.47 kB CSS gzipped. The Rust parser and the TypeScript
 reference agree exactly across 33 fixtures, checked by a parity gate that runs on every build; the
-Firestore rules are verified adversarially, including by mutation testing.
+Firestore rules are verified adversarially, including by mutation testing — and where two mutations
+survived because the checks are genuinely redundant, the rules file says so instead of the tests
+pretending otherwise. Deployment runs `pnpm verify:build` before publishing and **fails the deploy**
+if a debug-token pathway or a missing attestation path reaches the bundle.
 
 **Not verified:** no page has been rendered, no AI call has executed, no Firebase project has been
 contacted, nothing has been deployed, and no video has been recorded. Those steps need a browser,
@@ -158,6 +161,7 @@ is missing and §7 lists what must be prioritised in Phase 3.
 | `docs/19-phase2-connectivity-parser.md` | Offline behaviour, App Check failure modes, and four new parser capabilities — including a size-budget miss and the five parity divergences it caught |
 | `docs/20-phase2-staleness-prompt-refinement.md` | Staleness detection, prompt versioning, the evaluation harness — and the honest boundary: what accuracy could not be measured here, and why |
 | `docs/21-phase2-performance-baseline.md` | The T0–T12 timing framework, six optimisations, the WASM size target it misses and why, and three of six budgets left unmeasured |
+| `docs/22-phase2-security-hardening.md` | App Check Enterprise (and the 0.3 threshold that is a console setting, not code), the rules mutation matrix, the fail-closed rate limiter, input caps as refusals, and §7: what this phase does **not** protect against |
 | `docs/18-phase2-hardening.md` | Phase 2: the error taxonomy, nine diff formats, Nano's five failures, hardened Firestore rules with mutation testing, measured performance — and what is still not guaranteed |
 | `scripts/rust-env.sh` | Rust toolchain environment; source before `build:wasm` |
 

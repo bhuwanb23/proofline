@@ -1,4 +1,9 @@
-import { ExtractionInputSchema } from "@proofline/shared-types";
+import {
+  ExtractionInputSchema,
+  MAX_DIFF_CHARS,
+  MAX_HANDOFF_CHARS,
+  MAX_TEST_OUTPUT_CHARS,
+} from "@proofline/shared-types";
 import { useId, useMemo, useState } from "react";
 import { describeBudget, previewBudget } from "../../lib/truncation";
 import { useOfflineCapabilities } from "../../store/connectivityStore";
@@ -102,6 +107,7 @@ export function HandoffForm({
         label="Handoff text"
         hint="Paste a PR description, standup update, or handoff document."
         count={values.rawHandoffText.length}
+        max={MAX_HANDOFF_CHARS}
         showCount={values.rawHandoffText.length > 1_000}
         error={errors.rawHandoffText}
         minLength={10}
@@ -110,6 +116,14 @@ export function HandoffForm({
           id={idFor("handoff")}
           aria-invalid={Boolean(errors.rawHandoffText)}
           rows={6}
+          /*
+           * The schema cap, in the DOM. The schema is the ENFORCEMENT (any
+           * caller of the hook is capped); this is the courtesy that stops the
+           * browser accepting a 40,000-character paste and then rejecting the
+           * whole form on submit. Both read the same constant, so the message
+           * and the limit cannot disagree.
+           */
+          maxLength={MAX_HANDOFF_CHARS}
           value={values.rawHandoffText}
           onChange={(e) => update("rawHandoffText")(e.target.value)}
           placeholder="e.g. Auth module is complete, all tests passing, deployed to staging"
@@ -122,6 +136,8 @@ export function HandoffForm({
         label="Git diff"
         hint="Paste the output of: git diff main"
         count={values.rawDiffText.length}
+        max={MAX_DIFF_CHARS}
+        showCount={values.rawDiffText.length > MAX_DIFF_CHARS * 0.8}
         error={errors.rawDiffText}
         minLength={1}
       >
@@ -129,6 +145,7 @@ export function HandoffForm({
           id={idFor("diff")}
           aria-invalid={Boolean(errors.rawDiffText)}
           rows={8}
+          maxLength={MAX_DIFF_CHARS}
           value={values.rawDiffText}
           onChange={(e) => update("rawDiffText")(e.target.value)}
           placeholder={"Paste output of: git diff main\n\nor: git diff HEAD~1"}
@@ -142,6 +159,8 @@ export function HandoffForm({
         label="Test output"
         hint="Jest, Vitest, Pytest, Go test, Mocha, JUnit XML, or any PASS/FAIL format."
         count={values.rawTestOutput.length}
+        max={MAX_TEST_OUTPUT_CHARS}
+        showCount={values.rawTestOutput.length > MAX_TEST_OUTPUT_CHARS * 0.8}
         error={errors.rawTestOutput}
         minLength={1}
       >
@@ -149,6 +168,7 @@ export function HandoffForm({
           id={idFor("tests")}
           aria-invalid={Boolean(errors.rawTestOutput)}
           rows={6}
+          maxLength={MAX_TEST_OUTPUT_CHARS}
           value={values.rawTestOutput}
           onChange={(e) => update("rawTestOutput")(e.target.value)}
           placeholder="Paste your test runner output"
@@ -228,6 +248,7 @@ function Field({
   children,
   error,
   count,
+  max,
   showCount,
   minLength,
 }: {
@@ -237,6 +258,8 @@ function Field({
   children: React.ReactNode;
   error?: string;
   count: number;
+  /** When set, the counter reads "N / max" so the wall is visible before it is hit. */
+  max?: number;
   showCount?: boolean;
   minLength: number;
 }) {
@@ -247,7 +270,10 @@ function Field({
           {label} <span className="text-rose-400">*</span>
         </label>
         {showCount ? (
-          <span className="text-[11px] text-slate-500">{count.toLocaleString()} chars</span>
+          <span className="text-[11px] text-slate-500">
+            {count.toLocaleString()}
+            {max !== undefined ? ` / ${max.toLocaleString()}` : ""} chars
+          </span>
         ) : null}
       </div>
       <p className="mb-2 text-[11px] text-slate-500">{hint}</p>

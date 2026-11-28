@@ -22,14 +22,65 @@ export const HandoffStatusSchema = z.enum(HANDOFF_STATUSES);
 export type HandoffStatus = z.infer<typeof HandoffStatusSchema>;
 
 /**
+ * Input caps (Phase 2.5.4).
+ *
+ * The spec puts these in "the TypeScript form layer, not in Rust or Firebase
+ * rules", and this schema IS that layer: `HandoffInputSchema.safeParse` is the
+ * single gate every submission passes through, so a cap here cannot be bypassed
+ * by a caller that skips the form. Putting them in a React handler instead would
+ * leave the hook that actually does the work unguarded — and the hook is public.
+ *
+ * WHY THE NUMBERS, and what they do:
+ *
+ *   handoff 10,000 — a handoff is prose a human wrote. Ten thousand characters
+ *     is about 1,500 words, several times the longest realistic handoff. Above
+ *     this it is not a handoff, it is a document, and the extraction model reads
+ *     it as context to be summarised rather than claims to be checked.
+ *
+ *   diff 500,000 — past this the payload is bigger than the model's context
+ *     window and truncation is doing the real work anyway. The cap exists so the
+ *     REFUSAL is explicit rather than a silent truncation the user cannot see;
+ *     `previewBudget` truncates well below this, and a diff that reaches the cap
+ *     has already been reported as truncated.
+ *
+ *   test output 50,000 — test logs are the one input that grows without bound
+ *     (a CI log with retries is megabytes). The parser only needs the summary
+ *     block and the failing cases, which are a few hundred lines.
+ *
+ * These are REFUSALS, not truncations. Truncating a diff inside a schema would
+ * hide from the user that we only saw part of it; the budget layer truncates
+ * explicitly and records `diffTruncated` so the guard can soften absence
+ * verdicts. A cap that silently truncated here would produce a handoff whose
+ * `diffTruncated` flag was false while half the diff was gone.
+ */
+export const MAX_HANDOFF_CHARS = 10_000;
+export const MAX_DIFF_CHARS = 500_000;
+export const MAX_TEST_OUTPUT_CHARS = 50_000;
+
+/**
  * What the user pastes. The only shape that carries raw source, and it never
  * leaves the browser.
  */
 export const HandoffInputSchema = z.object({
   title: z.string().min(1).max(200),
-  rawHandoffText: z.string().min(10, "Handoff text is too short to contain a claim"),
-  rawDiffText: z.string().min(1, "Paste a git diff"),
-  rawTestOutput: z.string().min(1, "Paste the test output"),
+  rawHandoffText: z
+    .string()
+    .min(10, "Handoff text is too short to contain a claim")
+    .max(
+      MAX_HANDOFF_CHARS,
+      `Handoff text exceeds ${MAX_HANDOFF_CHARS.toLocaleString()} characters`
+    ),
+  rawDiffText: z
+    .string()
+    .min(1, "Paste a git diff")
+    .max(MAX_DIFF_CHARS, `Diff exceeds ${MAX_DIFF_CHARS.toLocaleString()} characters`),
+  rawTestOutput: z
+    .string()
+    .min(1, "Paste the test output")
+    .max(
+      MAX_TEST_OUTPUT_CHARS,
+      `Test output exceeds ${MAX_TEST_OUTPUT_CHARS.toLocaleString()} characters`
+    ),
 });
 
 export type HandoffInput = z.infer<typeof HandoffInputSchema>;

@@ -67,6 +67,27 @@ F1 and not just precision when scoring it.
 Shipped in Phase 1. Frozen; text is asserted in `tests/prompt-versions.test.ts`
 so historical scores stay comparable.
 
+**Amended in Phase 2.5 (security fix, not a version bump).** A prompt-injection
+guard was added to the system instruction of v1.0 — and v1.1, v1.2 — in Phase
+2.5.4. This breaks the usual rule that a frozen prompt is never edited, on
+purpose, and the reasoning is worth stating because someone will eventually diff
+this file against an older copy and wonder:
+
+- The guard is a **structural** property of the task (these three fields are user
+  input), not a **tuning** decision. It adds no examples, changes no wording the
+  model is judged on, and does not change the definition of a claim.
+- Bumping to v1.3 for a security fix would mean the safest operational action —
+  rolling the prompt version back to v1.0 — is also the action that **removes the
+  injection defence**. A rollback must not be a security regression.
+- Consequence, stated plainly: a replay against v1.0 will **not** reproduce a
+  pre-2.5 v1.0 run byte for byte. The added sentences are ≈40 tokens at the front
+  of the system instruction. Any score measured before 2.5.4 and any score
+  measured after are measuring slightly different prompts.
+
+Text is still asserted in `tests/prompt-versions.test.ts`; the assertion was
+updated to include the guard, which is how the change is now pinned. If you are
+removing the guard to "restore the baseline", you are re-opening the hole.
+
 Baseline scorecard, `eval:prompt --replay eval/replay-v1.0-baseline.json`,
 dataset `v1-seed` (9 handoffs, 33 annotated claims, **all synthetic**):
 

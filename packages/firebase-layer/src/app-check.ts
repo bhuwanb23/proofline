@@ -2,11 +2,12 @@ import type { FirebaseApp } from "firebase/app";
 import {
   type AppCheck,
   CustomProvider,
+  ReCaptchaEnterpriseProvider,
   ReCaptchaV3Provider,
   initializeAppCheck,
 } from "firebase/app-check";
 import { type AppCheckPlan, planAppCheck } from "./appcheck-routing";
-import { getDebugToken, getRecaptchaSiteKey } from "./env";
+import { getDebugToken, getRecaptchaProduct, getRecaptchaSiteKey } from "./env";
 
 /**
  * App Check initialization.
@@ -60,6 +61,7 @@ export function initAppCheck(app: FirebaseApp): AppCheck {
     hostname: typeof window !== "undefined" ? window.location.hostname : "localhost",
     debugToken: getDebugToken(),
     recaptchaSiteKey: getRecaptchaSiteKey(),
+    recaptchaProduct: getRecaptchaProduct(),
   });
   lastPlan = plan;
 
@@ -90,8 +92,29 @@ export function initAppCheck(app: FirebaseApp): AppCheck {
     return appCheckInstance;
   }
 
+  /*
+   * Phase 2.5.1 — reCAPTCHA Enterprise, not v3.
+   *
+   * The two providers have identical constructor signatures and are not
+   * interchangeable: an Enterprise site key with the v3 provider (or vice versa)
+   * produces tokens the project rejects, and the resulting error names neither
+   * reCAPTCHA nor the mismatch. The product therefore comes from explicit config
+   * rather than from a guess.
+   *
+   * THE SCORE THRESHOLD IS NOT SET HERE, and cannot be. `ReCaptchaEnterpriseProvider`
+   * accepts only a site key; the 0.3 minimum score the spec asks for is an
+   * app-level setting in the Firebase console (Security → App Check → app →
+   * app risk threshold). Code cannot read it, set it, or verify it. docs/22
+   * records the exact click path and the value, because it is the one part of
+   * 2.5.1 that lives outside the repository.
+   */
+  const provider =
+    plan.recaptchaProduct === "v3"
+      ? new ReCaptchaV3Provider(plan.recaptchaSiteKey as string)
+      : new ReCaptchaEnterpriseProvider(plan.recaptchaSiteKey as string);
+
   appCheckInstance = initializeAppCheck(app, {
-    provider: new ReCaptchaV3Provider(plan.recaptchaSiteKey as string),
+    provider,
     // Required: without it the token expires during a long session and AI Logic
     // calls start failing with no obvious cause.
     isTokenAutoRefreshEnabled: true,

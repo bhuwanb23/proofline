@@ -20,8 +20,26 @@
 
 export type AppCheckProvider = "debug" | "recaptcha" | "disabled";
 
+/**
+ * Which reCAPTCHA product the site key belongs to.
+ *
+ * Phase 2.5.1 migrates from reCAPTCHA v3 to reCAPTCHA Enterprise. The two need
+ * DIFFERENT provider classes with the SAME constructor signature
+ * (`new XProvider(siteKey)`), so passing a v3 key to the Enterprise provider
+ * does not throw — it silently produces tokens that the project rejects, and
+ * every AI call 401s with an App Check error that mentions neither reCAPTCHA
+ * nor the mismatch.
+ *
+ * The selector is therefore explicit config, defaulting to Enterprise because
+ * that is what Phase 2.5 deploys. "v3" remains available so an existing v3
+ * project can run without a code change during the migration window.
+ */
+export type RecaptchaProduct = "enterprise" | "v3";
+
 export interface AppCheckPlan {
   provider: AppCheckProvider;
+  /** Only meaningful when provider === "recaptcha". */
+  recaptchaProduct?: RecaptchaProduct;
   /** Human-readable reason, surfaced in the debug panel and in logs. */
   reason: string;
   /** Non-null only when provider === "recaptcha". */
@@ -36,6 +54,7 @@ export function planAppCheck(input: {
   hostname: string;
   debugToken?: string;
   recaptchaSiteKey?: string;
+  recaptchaProduct?: RecaptchaProduct;
 }): AppCheckPlan {
   const isLocal =
     input.hostname === "localhost" ||
@@ -64,9 +83,15 @@ export function planAppCheck(input: {
     };
   }
 
+  const product: RecaptchaProduct = input.recaptchaProduct ?? "enterprise";
+
   return {
     provider: "recaptcha",
-    reason: "Hosted build: reCAPTCHA v3 attests every visitor, so the demo works in any browser.",
+    recaptchaProduct: product,
+    reason:
+      product === "enterprise"
+        ? "Hosted build: reCAPTCHA Enterprise attests every visitor, so the demo works in any browser. Score threshold is a console setting — see docs/22."
+        : "Hosted build: reCAPTCHA v3 attests every visitor. This product is deprecated for new keys; migrate to Enterprise (docs/22).",
     recaptchaSiteKey: input.recaptchaSiteKey,
     blocking: false,
   };
