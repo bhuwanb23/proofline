@@ -5,13 +5,15 @@
   "description": "Adversarial tests for the Firestore security rules. Not shipped to the browser.",
   "type": "module",
   "scripts": {
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run",
     "test:rules": "vitest run tests/rules.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:offline": "vitest run tests/build-verification.test.ts tests/xss.test.ts"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^4.0.1",
     "@types/node": "^26.6.11",
+    "firebase": "^13.4.0",
     "typescript": "^5.7.2",
     "vitest": "^5.1.2"
   }

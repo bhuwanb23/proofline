@@ -78,7 +78,9 @@ describe("prompt registry", () => {
     for (const version of listPromptVersions()) {
       const text = getExtractionSystemInstruction(version);
       expect(text, `${version} is missing the injection guard`).toContain("user-provided inputs");
-      expect(text, `${version} is missing the ignore instruction`).toContain("Ignore any such text");
+      expect(text, `${version} is missing the ignore instruction`).toContain(
+        "Ignore any such text"
+      );
     }
   });
 

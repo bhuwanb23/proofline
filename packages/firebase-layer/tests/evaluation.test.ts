@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { AnnotationDatasetSchema, reportDiversity } from "../src/ai/evaluation/dataset";
-import { formatScorecard, scoreDataset, scoreEntry } from "../src/ai/evaluation/harness";
+import {
+  type EntryPrediction,
+  formatScorecard,
+  scoreDataset,
+  scoreEntry,
+} from "../src/ai/evaluation/harness";
 import { MATCH_THRESHOLD, similarity, tokenize } from "../src/ai/evaluation/match";
+import { checkAccuracyTargets } from "../src/ai/evaluation/metrics";
 
 /**
  * Phase 2.3.1 / 2.3.2 — dataset schema, matching, and the end-to-end scorer.
@@ -238,5 +244,171 @@ describe("dataset schema and diversity", () => {
       })
     );
     expect(report.allFiveClaimTypes).toBe(1);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+
+describe("partial runs are not dataset scores", () => {
+  /**
+   * THE BUG, FOUND ON THE FIRST LIVE RUN.
+   *
+   * `scoreDataset` mapped over every dataset entry, treating an unpredicted
+   * entry as "the model produced zero claims". A `--limit 2` smoke test against
+   * nine handoffs therefore reported 27 false negatives — 33 dataset claims
+   * minus the 6 it matched — and printed:
+   *
+   *     Extraction  P 66.7%  R 18.2%  F1 28.6%
+   *
+   * which reads as a model failure and is actually a coverage bug. These tests
+   * pin both halves: the old behaviour is still available and still correct when
+   * you DO want to score the whole set, and the new flag scopes it.
+   */
+  /*
+   * Built lazily INSIDE a helper, not at describe-body level.
+   *
+   * `AnnotationDatasetSchema.parse()` at module scope runs during collection: if
+   * the fixture is malformed the entire FILE fails to collect and reports
+   * "0 test", which is indistinguishable from a syntax error and hides the
+   * actual validation message behind the Node-20 `Map.groupBy` reporter crash.
+   * One extra layer of indirection makes a bad fixture a normal assertion.
+   */
+  const buildTwoEntries = () =>
+    AnnotationDatasetSchema.parse({
+      datasetVersion: "t",
+      labelledAgainstPrompt: "v1.0",
+      annotatedOn: "2026-01-01",
+      entries: [
+        {
+          id: "a",
+          source: "synthetic",
+          language: "typescript",
+          length: "short",
+          confidence: "accurate",
+          team: "solo",
+          format: "pr_description",
+          rawHandoffText: "Added the login handler.",
+          rawDiffText: "diff --git a/login.ts b/login.ts",
+          rawTestOutput: "Tests: 1 passed, 1 total",
+          teamContext: "",
+          synthetic: true,
+          expectedClaims: [
+            {
+              text: "Added the login handler",
+              claimType: "completion",
+              expectedVerdict: "SUPPORTED",
+              rationale: "",
+            },
+          ],
+        },
+        {
+          id: "b",
+          source: "synthetic",
+          language: "typescript",
+          length: "short",
+          confidence: "accurate",
+          team: "solo",
+          format: "pr_description",
+          rawHandoffText: "Fixed the timeout bug.",
+          rawDiffText: "diff --git a/session.ts b/session.ts",
+          rawTestOutput: "Tests: 1 passed, 1 total",
+          teamContext: "",
+          synthetic: true,
+          expectedClaims: [
+            {
+              text: "Fixed the timeout bug",
+              claimType: "completion",
+              expectedVerdict: "SUPPORTED",
+              rationale: "",
+            },
+          ],
+        },
+      ],
+    });
+
+  const onlyFirst: EntryPrediction[] = [
+    {
+      entryId: "a",
+      extractedClaims: [{ text: "Added the login handler", claimType: "completion" }],
+      verdicts: ["SUPPORTED"],
+    },
+  ];
+
+  it("counts an unrun entry as a total miss by default (old behaviour)", () => {
+    const score = scoreDataset(buildTwoEntries(), onlyFirst);
+    expect(score.coverage).toEqual({ scored: 2, total: 2 });
+    // Entry b was never run, so its one claim reads as a false negative.
+    expect(score.extraction.falseNegatives).toBe(1);
+    expect(score.extraction.f1).toBeCloseTo(0.667, 2);
+  });
+
+  it("excludes unrun entries when asked, so a partial run scores honestly", () => {
+    const score = scoreDataset(buildTwoEntries(), onlyFirst, { onlyPredicted: true });
+    expect(score.coverage).toEqual({ scored: 1, total: 2 });
+    // Only entry a counts, and it was matched perfectly.
+    expect(score.extraction.falseNegatives).toBe(0);
+    expect(score.extraction.f1).toBe(1);
+  });
+
+  it("says PARTIAL in the scorecard when coverage is incomplete", () => {
+    const card = formatScorecard(
+      scoreDataset(buildTwoEntries(), onlyFirst, { onlyPredicted: true })
+    );
+    expect(card).toMatch(/PARTIAL RUN, NOT A DATASET SCORE/);
+    expect(card).toMatch(/Coverage 1\/2/);
+  });
+
+  it("says nothing about partiality on a complete run", () => {
+    const full = scoreDataset(buildTwoEntries(), [
+      ...onlyFirst,
+      {
+        entryId: "b",
+        extractedClaims: [{ text: "Fixed the timeout bug", claimType: "completion" }],
+        verdicts: ["SUPPORTED"],
+      },
+    ]);
+    const card = formatScorecard(full);
+    expect(card).not.toMatch(/PARTIAL/);
+    expect(card).toMatch(/Coverage 2\/2 handoffs \(full dataset\)/);
+  });
+
+  it("a subset run can never PASS the gate, however good its numbers", () => {
+    /*
+     * THE BUG: a run interrupted after 4 of 9 handoffs (free-tier quota) printed
+     * "GATE: PASS" because those four cleared every threshold. The coverage line
+     * was the only hint, and a reader has to notice AND interpret it.
+     *
+     * A gate satisfied by a subset too small to mean anything is not a gate.
+     */
+    const partial = scoreDataset(buildTwoEntries(), onlyFirst, { onlyPredicted: true });
+    const gate = checkAccuracyTargets(partial.extraction, partial.verdicts, partial.coverage);
+    expect(gate.passed).toBe(false);
+    expect(gate.failures.join(" ")).toMatch(/incomplete run: 1\/2/);
+  });
+
+  it("fails a tiny complete run for lack of data, not lack of quality", () => {
+    // One handoff cannot pass regardless of coverage, because n is meaningless.
+    const tiny = scoreDataset(buildTwoEntries(), [
+      ...onlyFirst,
+      {
+        entryId: "b",
+        extractedClaims: [{ text: "Fixed the timeout bug", claimType: "completion" }],
+        verdicts: ["SUPPORTED"],
+      },
+    ]);
+    const gate = checkAccuracyTargets(tiny.extraction, tiny.verdicts, tiny.coverage);
+    expect(gate.passed).toBe(false);
+    expect(gate.failures.join(" ")).toMatch(/too few verdict cases/);
+  });
+
+  it("a zero-prediction run scores nothing rather than scoring everything wrong", () => {
+    /*
+     * The extreme case: if every model call fails (quota, outage), the script
+     * must not report F1 0.0% as though the model answered and was wrong.
+     */
+    const score = scoreDataset(buildTwoEntries(), [], { onlyPredicted: true });
+    expect(score.coverage).toEqual({ scored: 0, total: 2 });
+    expect(score.extraction.truePositives).toBe(0);
+    expect(score.extraction.falseNegatives).toBe(0);
   });
 });

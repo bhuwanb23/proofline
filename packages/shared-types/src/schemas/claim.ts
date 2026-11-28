@@ -74,6 +74,31 @@ export type RoutingBadge = z.infer<typeof RoutingBadgeSchema>;
  */
 const IsoDate = z.string().datetime();
 
+/**
+ * 3.3.1 — the per-verdict 👍/👎.
+ *
+ * Kept as its own object rather than four loose fields on the claim, because the
+ * claim update rule permits exactly one top-level key on the feedback path
+ * (`feedbackOnlyChange()`). Splitting them up would make the write two keys and
+ * the rule would deny it — the shape is load-bearing, not cosmetic.
+ *
+ * `reason` is nullable because a 👍 has none. The rules enforce that pairing
+ * (a 👍 may not carry a reason, a 👎 must); this schema accepts both and lets
+ * the write path be the enforcer, since a document written before a client
+ * update should still parse.
+ */
+export const VerdictFeedbackSchema = z.object({
+  sentiment: z.enum(["positive", "negative"]),
+  reason: z
+    .enum(["verdict_incorrect", "evidence_insufficient", "claim_extraction", "other"])
+    .nullable()
+    .default(null),
+  detail: z.string().max(1_000).nullable().default(null),
+  at: IsoDate,
+});
+
+export type VerdictFeedbackDoc = z.infer<typeof VerdictFeedbackSchema>;
+
 export const ClaimSchema = z.object({
   id: z.string().min(1),
   handoffId: z.string().min(1),
@@ -101,6 +126,16 @@ export const ClaimSchema = z.object({
   humanCorrected: z.boolean().default(false),
   /** The model's verdict before human correction, if corrected. */
   originalVerdict: VerdictSchema.nullable().default(null),
+
+  /**
+   * Absent until the user rates the verdict.
+   *
+   * `.nullish()` rather than `.optional()`: Firestore returns `null` for a
+   * missing field on some paths and omits it on others, and a schema that only
+   * accepts one of those turns a cosmetic difference into a parse failure that
+   * blanks the whole results screen.
+   */
+  userFeedback: VerdictFeedbackSchema.nullish(),
 
   createdAt: IsoDate,
   updatedAt: IsoDate,

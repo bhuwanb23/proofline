@@ -17,6 +17,7 @@
  */
 
 import { readFileSync } from "node:fs";
+import { serverTimestamp } from "firebase/firestore";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 /**
@@ -166,6 +167,20 @@ async function seedClaim(overrides: Record<string, unknown> = {}) {
         updatedAt: "2026-11-27T00:00:00.000Z",
         ...overrides,
       });
+  });
+}
+
+async function seedFeedback(testEnv: TestEnv, message = "it broke") {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc("feedback/fb_1").set({
+      userId: ALICE,
+      type: "bug",
+      message,
+      currentScreen: "results",
+      createdAt: new Date(),
+      status: "new",
+      triagedAt: null,
+    });
   });
 }
 
@@ -733,5 +748,518 @@ describe("unlisted collections are denied", () => {
     const testEnv = requiresEmulator();
     const alice = testEnv.authenticatedContext(ALICE).firestore();
     await expect(alice.doc("secrets/anything").set({ a: 1 })).rejects.toThrow();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 3.3.1 — per-verdict feedback on a claim                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The third writer on `claims/{claimId}`.
+ *
+ * The spec asks the client to write `claims/{claimId}.userFeedback`. Against the
+ * Phase 2.5 rules that write is DENIED, because the update rule allow-lists the
+ * keys a writer may touch. These tests exist because the obvious fix — adding
+ * `userFeedback` to that allow-list — would put it in the SAME branch as the
+ * verdict writers, and then a "feedback" write could also change the verdict.
+ *
+ * The rule's structure is the assertion: `feedbackOnlyChange()` may touch exactly
+ * one key, and the verdict branch is unchanged and disjoint from it.
+ *
+ * MUTATION NOTE. Validated as with the rest of this file: replacing
+ * `feedbackOnlyChange()` with `true` must fail the cross-writer tests below, and
+ * deleting `reasonableFeedback()` must fail the payload tests. If a future edit
+ * makes either of those mutations invisible, this block has stopped testing
+ * anything.
+ */
+describe("3.3.1 — verdict feedback may not widen the claim writers", () => {
+  const POSITIVE = {
+    sentiment: "positive",
+    reason: null,
+    detail: null,
+    at: "2026-11-28T10:00:00.000Z",
+  };
+  const NEGATIVE = {
+    sentiment: "negative",
+    reason: "verdict_incorrect",
+    detail: "should have been UNSUPPORTED",
+    at: "2026-11-28T10:00:00.000Z",
+  };
+
+  async function classifiedClaim() {
+    await seedClaim(VALID_VERDICT);
+  }
+
+  it("accepts a 👍 on a classified claim, changing only userFeedback", async () => {
+    const testEnv = requiresEmulator();
+    await seedHandoff();
+    await classifiedClaim();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`handoffs/${HANDOFF}/claims/c1`).update({ userFeedback: POSITIVE })
+    ).resolves.toBeUndefined();
+  });
+
+  it("accepts a 👎 carrying a reason and free text", async () => {
+    const testEnv = requiresEmulator();
+    await seedHandoff();
+    await classifiedClaim();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`handoffs/${HANDOFF}/claims/c1`).update({ userFeedback: NEGATIVE })
+    ).resolves.toBeUndefined();
+  });
+
+  it("accepts feedback on a claim that has NO verdict yet", async () => {
+    // A user can legitimately want to say "no verdict appeared" — requiring a
+    // verdict here would silently drop exactly that feedback.
+    const testEnv = requiresEmulator();
+    await seedHandoff();
+    await seedClaim();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db
+        .doc(`handoffs/${HANDOFF}/claims/c1`)
+        .update({ userFeedback: { ...NEGATIVE, reason: "other" } })
+    ).resolves.toBeUndefined();
+  });
+
+  it("rejects a feedback write that ALSO changes the verdict", async () => {
+    // The whole point. If `feedbackOnlyChange()` is relaxed to `true`, this
+    // passes and the third writer has become a fourth way to forge a verdict.
+    const testEnv = requiresEmulator();
+    await seedHandoff();
+    await classifiedClaim();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`handoffs/${HANDOFF}/claims/c1`).update({
+        userFeedback: POSITIVE,
+        verdict: "SUPPORTED",
+      })
+    ).rejects.toThrow();
+  });
+
+  it("rejects a feedback write that also rewrites the claim text", async () => {
+    const testEnv = requiresEmulator();
+    await seedHandoff();
+    await classifiedClaim();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`handoffs/${HANDOFF}/claims/c1`).update({
+        userFeedback: POSITIVE,
+        text: "something the user said",
+      })
+    ).rejects.toThrow();
+  });
+
+  it("rejects an unknown sentiment", async () => {
+    const testEnv = requiresEmulator();
+    await seedHandoff();
+    await classifiedClaim();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db
+        .doc(`handoffs/${HANDOFF}/claims/c1`)
+        .update({ userFeedback: { ...POSITIVE, sentiment: "meh" } })
+    ).rejects.toThrow();
+  });
+
+  it("rejects a 👍 that carries a reason", async () => {
+    // The spec is right that positive feedback is frictionless; a stored reason
+    // on a 👍 is a field nobody reads, and allowing it means the shape varies.
+    const testEnv = requiresEmulator();
+    await seedHandoff();
+    await classifiedClaim();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db
+        .doc(`handoffs/${HANDOFF}/claims/c1`)
+        .update({ userFeedback: { ...POSITIVE, reason: "verdict_incorrect" } })
+    ).rejects.toThrow();
+  });
+
+  it("rejects a 👎 with no reason", async () => {
+    const testEnv = requiresEmulator();
+    await seedHandoff();
+    await classifiedClaim();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db
+        .doc(`handoffs/${HANDOFF}/claims/c1`)
+        .update({ userFeedback: { ...NEGATIVE, reason: null } })
+    ).rejects.toThrow();
+  });
+
+  it("rejects free text past the cap", async () => {
+    const testEnv = requiresEmulator();
+    await seedHandoff();
+    await classifiedClaim();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`handoffs/${HANDOFF}/claims/c1`).update({
+        userFeedback: { ...NEGATIVE, detail: "x".repeat(1_001) },
+      })
+    ).rejects.toThrow();
+  });
+
+  it("rejects extra keys inside the feedback object", async () => {
+    // A map with arbitrary extra keys is free storage inside someone else's
+    // document; the rule names the four fields it accepts.
+    const testEnv = requiresEmulator();
+    await seedHandoff();
+    await classifiedClaim();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`handoffs/${HANDOFF}/claims/c1`).update({
+        userFeedback: { ...POSITIVE, smuggled: "arbitrary payload" },
+      })
+    ).rejects.toThrow();
+  });
+
+  it("refuses feedback from a different user", async () => {
+    const testEnv = requiresEmulator();
+    await seedHandoff();
+    await classifiedClaim();
+    const mallory = testEnv.authenticatedContext(MALLORY).firestore();
+    await expect(
+      mallory.doc(`handoffs/${HANDOFF}/claims/c1`).update({ userFeedback: POSITIVE })
+    ).rejects.toThrow();
+  });
+
+  it("does not let a feedback write clear an existing one", async () => {
+    /*
+     * `changedKeys().hasOnly(['userFeedback'])` permits setting the field to
+     * `null`. A client that can erase a 👎 it already submitted can improve the
+     * thumbs-down metric by editing history, so the sentiment enum has to reject
+     * null.
+     *
+     * ── THIS TEST WAS WRONG ON THE FIRST ATTEMPT ──────────────────────────
+     *
+     * It submitted `{ sentiment: null, reason: null, detail: null, at: null }`.
+     * Mutation testing then deleted the sentiment enum and the test STILL
+     * passed — because `at: null` independently violates `at is string`. The
+     * test was passing for a reason unrelated to the rule it claimed to check,
+     * which is the exact failure mode the rest of this file's mutation note
+     * warns about.
+     *
+     * The payload below keeps `at` a valid string so the sentiment enum is the
+     * only clause that can reject it. With that change, deleting the enum makes
+     * this test fail — verified.
+     */
+    const testEnv = requiresEmulator();
+    await seedHandoff();
+    await seedClaim({ ...VALID_VERDICT, userFeedback: NEGATIVE });
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`handoffs/${HANDOFF}/claims/c1`).update({
+        userFeedback: {
+          sentiment: null,
+          reason: null,
+          detail: null,
+          at: "2026-11-28T10:00:00.000Z",
+        },
+      })
+    ).rejects.toThrow();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 3.3.1 — the top-level feedback collection                          */
+/* ------------------------------------------------------------------ */
+
+describe("3.3.1 — the feedback collection is append-only and unreadable", () => {
+  /*
+   * `createdAt` is the SENTINEL, not a Date.
+   *
+   * The rule requires `createdAt == request.time`, which only `serverTimestamp()`
+   * satisfies — and that is the point of the rule: a client-chosen timestamp on
+   * the collection that measures the 48-hour response SLA would let a team
+   * backdate a report out of breach. Passing `new Date()` here is DENIED, which
+   * is what the "rejects a client-supplied createdAt" test below asserts.
+   */
+  const good = () => ({
+    userId: ALICE,
+    type: "bug",
+    message: "the diff parser ate my rename",
+    currentScreen: "results",
+    createdAt: serverTimestamp(),
+    status: "new",
+    triagedAt: null,
+  });
+
+  it("accepts a well-formed report", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(db.doc("feedback/fb_1").set(good())).resolves.toBeUndefined();
+  });
+
+  it("accepts an optional teamId", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc("feedback/fb_2").set({ ...good(), teamId: "t-0042" })
+    ).resolves.toBeUndefined();
+  });
+
+  it("denies reading it back — even to its own author", async () => {
+    /*
+     * Read is denied to every client without exception. Allowing the author to
+     * read their own would require `list`, and a `list` filtered by userId still
+     * leaks document existence through query errors. The UI confirms receipt
+     * instead, which is all the spec asks for.
+     */
+    const testEnv = requiresEmulator();
+    await seedFeedback(testEnv);
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(db.doc("feedback/fb_1").get()).rejects.toThrow();
+    await expect(db.collection("feedback").get()).rejects.toThrow();
+  });
+
+  it("denies an unauthenticated write", async () => {
+    const testEnv = requiresEmulator();
+    const anon = testEnv.unauthenticatedContext().firestore();
+    await expect(anon.doc("feedback/fb_3").set(good())).rejects.toThrow();
+  });
+
+  it("rejects a report filed under someone else's uid", async () => {
+    const testEnv = requiresEmulator();
+    const mallory = testEnv.authenticatedContext(MALLORY).firestore();
+    await expect(mallory.doc("feedback/fb_4").set(good())).rejects.toThrow();
+  });
+
+  it("rejects an unknown type", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(db.doc("feedback/fb_5").set({ ...good(), type: "compliment" })).rejects.toThrow();
+  });
+
+  it("rejects an empty message and one past the cap", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(db.doc("feedback/fb_6").set({ ...good(), message: "" })).rejects.toThrow();
+    await expect(
+      db.doc("feedback/fb_7").set({ ...good(), message: "x".repeat(4_001) })
+    ).rejects.toThrow();
+  });
+
+  it("rejects a client-supplied createdAt", async () => {
+    /*
+     * The collection measures the 48-hour response SLA. A client that can set
+     * the timestamp can file a report dated two days ago — or two days hence —
+     * and move itself in or out of breach.
+     */
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc("feedback/fb_8").set({ ...good(), createdAt: new Date("2020-01-01T00:00:00Z") })
+    ).rejects.toThrow();
+  });
+
+  it("rejects a pre-set triage status", async () => {
+    // `status: 'done'` at create time is a client marking its own report resolved.
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(db.doc("feedback/fb_9").set({ ...good(), status: "done" })).rejects.toThrow();
+  });
+
+  it("rejects unknown keys", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(db.doc("feedback/fb_10").set({ ...good(), admin: true })).rejects.toThrow();
+  });
+
+  it("denies update and delete to every client", async () => {
+    const testEnv = requiresEmulator();
+    await seedFeedback(testEnv);
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc("feedback/fb_1").update({ message: "rewritten after the team read it" })
+    ).rejects.toThrow();
+    await expect(db.doc("feedback/fb_1").delete()).rejects.toThrow();
+  });
+});
+
+/* ================================================================== */
+/* 3.3.5 — NPS responses                                              */
+/* ================================================================== */
+
+/**
+ * The NPS document is one row per user per round, created once and never
+ * editable. These tests exist because every one of those properties is what
+ * stops the headline number depending on how many times someone signed in.
+ */
+describe("nps responses", () => {
+  /** A well-formed mid-round response. `createdAt` must be server time. */
+  const good = (over: Record<string, unknown> = {}) => ({
+    score: 9,
+    surveyRound: "mid",
+    followUpText: "it caught a claim I would have shipped",
+    followUpKind: "promoter",
+    createdAt: serverTimestamp(),
+    ...over,
+  });
+
+  it("accepts a promoter response", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(db.doc(`users/${ALICE}/nps/mid`).set(good())).resolves.toBeUndefined();
+  });
+
+  it("accepts a detractor response with the detractor question answered", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`users/${ALICE}/nps/final`).set({
+        score: 3,
+        surveyRound: "final",
+        followUpText: "too slow on big diffs",
+        followUpKind: "detractor",
+        createdAt: serverTimestamp(),
+      })
+    ).resolves.toBeUndefined();
+  });
+
+  it("accepts a passive with no follow-up at all", async () => {
+    /*
+     * 7 and 8 are asked neither question, so `followUpKind` must be absent. The
+     * rule must not force a string there — requiring one would make passives
+     * type something into a box that says "what would we need to change", which
+     * is how a passive becomes a detractor in the data.
+     */
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`users/${ALICE}/nps/mid`).set({
+        score: 7,
+        surveyRound: "mid",
+        createdAt: serverTimestamp(),
+      })
+    ).resolves.toBeUndefined();
+  });
+
+  it("rejects a passive carrying a follow-up kind", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`users/${ALICE}/nps/mid`).set(good({ score: 8, followUpKind: "promoter" }))
+    ).rejects.toThrow();
+  });
+
+  it("rejects a promoter answering the detractor question", async () => {
+    /*
+     * This is the failure that puts a sentence in the marketing deck that the
+     * person never said. The score and the question it answers must agree.
+     */
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`users/${ALICE}/nps/mid`).set(good({ score: 10, followUpKind: "detractor" }))
+    ).rejects.toThrow();
+  });
+
+  it("rejects a detractor answering the promoter question", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`users/${ALICE}/nps/mid`).set(good({ score: 2, followUpKind: "promoter" }))
+    ).rejects.toThrow();
+  });
+
+  it("rejects a score outside 0–10, and a non-integer", async () => {
+    // NPS bands on 6 vs 7 and 8 vs 9; a 7.5 has no band at all.
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    for (const score of [11, -1, 7.5, "9"]) {
+      await expect(
+        db.doc(`users/${ALICE}/nps/mid`).set(good({ score })),
+        `score ${score} should be rejected`
+      ).rejects.toThrow();
+    }
+  });
+
+  it("rejects a document whose id does not match its round", async () => {
+    // Otherwise `mid` can hold a final answer and the mid-point read is wrong.
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`users/${ALICE}/nps/mid`).set(good({ surveyRound: "final" }))
+    ).rejects.toThrow();
+  });
+
+  it("rejects an unknown round id", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`users/${ALICE}/nps/round3`).set(good({ surveyRound: "final" }))
+    ).rejects.toThrow();
+  });
+
+  it("rejects a client-chosen timestamp", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`users/${ALICE}/nps/mid`).set({
+        ...good(),
+        createdAt: new Date("2026-01-01T00:00:00Z"),
+      })
+    ).rejects.toThrow();
+  });
+
+  it("rejects an oversized follow-up", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`users/${ALICE}/nps/mid`).set(good({ followUpText: "x".repeat(1_001) }))
+    ).rejects.toThrow();
+  });
+
+  it("rejects unknown keys", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`users/${ALICE}/nps/mid`).set({ ...good(), verified: true })
+    ).rejects.toThrow();
+  });
+
+  it("denies a second response for the same round", async () => {
+    /*
+     * The whole point of `create`-only. A user who answers 3 and then 9 must not
+     * end up with whichever they happened to submit last.
+     */
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await db.doc(`users/${ALICE}/nps/mid`).set(good());
+    await expect(
+      db.doc(`users/${ALICE}/nps/mid`).set(good({ score: 1, followUpKind: "detractor" }))
+    ).rejects.toThrow();
+  });
+
+  it("denies update and delete of a submitted response", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await db.doc(`users/${ALICE}/nps/mid`).set(good());
+    await expect(db.doc(`users/${ALICE}/nps/mid`).update({ score: 0 })).rejects.toThrow();
+    await expect(db.doc(`users/${ALICE}/nps/mid`).delete()).rejects.toThrow();
+  });
+
+  it("denies writing into another user's responses", async () => {
+    const testEnv = requiresEmulator();
+    const other = testEnv.authenticatedContext(MALLORY).firestore();
+    await expect(other.doc(`users/${ALICE}/nps/mid`).set(good())).rejects.toThrow();
+  });
+
+  it("denies reading another user's responses", async () => {
+    const testEnv = requiresEmulator();
+    const alice = testEnv.authenticatedContext(ALICE).firestore();
+    await alice.doc(`users/${ALICE}/nps/mid`).set(good());
+    const other = testEnv.authenticatedContext(MALLORY).firestore();
+    await expect(other.doc(`users/${ALICE}/nps/mid`).get()).rejects.toThrow();
+  });
+
+  it("denies an unsigned-in write", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.unauthenticatedContext().firestore();
+    await expect(db.doc(`users/${ALICE}/nps/mid`).set(good())).rejects.toThrow();
   });
 });

@@ -25,3 +25,4 @@ export * from "./errors";
 export * from "./nano";
 export * from "./validate-input";
 export * from "./types";
+export * from "./schemas/nps";

@@ -94,7 +94,7 @@ async function main(): Promise<void> {
     const predictions = JSON.parse(readFileSync(args.replay, "utf8")) as EntryPrediction[];
     const score = scoreDataset(dataset, predictions);
     console.log(`\n${formatScorecard(score)}`);
-    const gate = checkAccuracyTargets(score.extraction, score.verdicts);
+    const gate = checkAccuracyTargets(score.extraction, score.verdicts, score.coverage);
     console.log(gate.passed ? "\nGATE: PASS" : `\nGATE: FAIL\n  ${gate.failures.join("\n  ")}`);
     process.exit(gate.passed ? 0 : 1);
   }

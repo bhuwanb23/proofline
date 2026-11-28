@@ -122,10 +122,41 @@ describe("checkAccuracyTargets", () => {
     { expected: "CONTRADICTED", predicted: "CONTRADICTED" },
   ]);
 
-  it("passes when every target is met", () => {
-    const gate = checkAccuracyTargets(passingExtraction, passingVerdicts);
+  it("passes only when every target is met AND there is enough data", () => {
+    /*
+     * ── THIS TEST USED TO ASSERT `passed === true` ON FOUR CASES ────────────
+     *
+     * And that was the bug. A run interrupted after 4 of 9 handoffs printed
+     * `GATE: PASS` because those four cleared every threshold. The assertion
+     * looked reasonable in isolation because it only asked "are the thresholds
+     * met", never "is there enough here to mean anything".
+     *
+     * A gate that can be satisfied by 4 verdict cases is a gate that reports
+     * PASS on a run that never finished.
+     */
+    const tooSmall = checkAccuracyTargets(passingExtraction, passingVerdicts);
+    expect(tooSmall.passed).toBe(false);
+    expect(tooSmall.failures.join(" ")).toMatch(/too few verdict cases/);
+
+    // The same metrics with enough data behind them DO pass.
+    const bigVerdicts = computeVerdictMetrics(
+      Array.from({ length: 24 }, (_, i) =>
+        i % 2 === 0
+          ? { expected: "SUPPORTED" as const, predicted: "SUPPORTED" as const }
+          : { expected: "CONTRADICTED" as const, predicted: "CONTRADICTED" as const }
+      )
+    );
+    const bigExtraction = computeExtractionMetrics(
+      Array.from({ length: 12 }, (_, i) => ({
+        truthIndex: i,
+        extracted: true,
+        predictedType: "completion" as const,
+        expectedType: "completion" as const,
+      }))
+    );
+    const gate = checkAccuracyTargets(bigExtraction, bigVerdicts, { scored: 1, total: 1 });
+    expect(gate.failures.join(" ")).not.toMatch(/too few/);
     expect(gate.passed).toBe(true);
-    expect(gate.failures).toEqual([]);
   });
 
   it("FAILS on an unmeasured metric rather than skipping it", () => {
