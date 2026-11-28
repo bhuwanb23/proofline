@@ -38,7 +38,10 @@ export function AuthScreen() {
   };
 
   return (
-    <div className="grid min-h-screen place-items-center bg-slate-950 px-5 text-slate-100">
+    <div
+      data-testid="screen-auth"
+      className="grid min-h-screen place-items-center bg-slate-950 px-5 text-slate-100"
+    >
       <div className="w-full max-w-sm">
         <div className="mb-8">
           <div className="mb-4 grid h-11 w-11 place-items-center rounded-lg bg-sky-500/15 text-lg text-sky-300 ring-1 ring-sky-500/30">
@@ -52,6 +55,7 @@ export function AuthScreen() {
 
         <button
           type="button"
+          data-testid="btn-google-signin"
           onClick={handleSignIn}
           className="w-full rounded-lg bg-white px-4 py-2.5 text-sm font-medium text-slate-900 transition hover:bg-slate-200"
         >
@@ -60,6 +64,7 @@ export function AuthScreen() {
 
         <button
           type="button"
+          data-testid="btn-demo-mode"
           onClick={enterDemoMode}
           className="mt-3 w-full rounded-lg px-4 py-2.5 text-sm text-slate-400 ring-1 ring-white/10 transition hover:bg-white/5"
         >

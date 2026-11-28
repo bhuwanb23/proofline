@@ -137,6 +137,7 @@ export function ExportScreen() {
     <AppShell>
       <button
         type="button"
+        data-testid="btn-back-to-results"
         onClick={() => navigate(`/verify/${handoffId}`)}
         className="mb-4 text-[11px] text-slate-500 underline decoration-dotted underline-offset-2 hover:text-slate-300"
       >
@@ -202,7 +203,10 @@ export function ExportScreen() {
       </p>
 
       <div className="mt-4 rounded-xl border border-white/10 bg-slate-900/40">
-        <pre className="max-h-[65vh] overflow-auto whitespace-pre-wrap p-5 font-mono text-[12px] leading-relaxed text-slate-300">
+        <pre
+          data-testid="export-markdown"
+          className="max-h-[65vh] overflow-auto whitespace-pre-wrap p-5 font-mono text-[12px] leading-relaxed text-slate-300"
+        >
           {markdown || "Loading…"}
         </pre>
       </div>

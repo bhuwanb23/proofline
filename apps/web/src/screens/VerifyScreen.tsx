@@ -1,6 +1,13 @@
+import type { NegativeReason } from "@proofline/beta-metrics";
 import {
+  type ClaimTypeLabel,
+  type FeedbackCategoryLabel,
+  type InferenceSourceLabel,
+  type VerdictLabel,
+  createAnalyticsLayer,
   getDb,
   getFirebaseApp,
+  setClaimFeedback,
   subscribeToClaims,
   subscribeToHandoff,
   updateClaimVerdict,
@@ -9,14 +16,21 @@ import {
 import type { ClaimDoc, HandoffDoc, Verdict } from "@proofline/shared-types";
 import { messageFor } from "@proofline/shared-types";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ClaimCard } from "../components/claims/ClaimCard";
 import { EvidenceDrawer } from "../components/claims/EvidenceDrawer";
 import { PrivacyIndicator, ProcessingStatus } from "../components/handoff/ProcessingStatus";
 import { AppShell } from "../components/layout/AppShell";
+import { ProcessingHint } from "../components/onboarding/ProcessingHint";
+import { TourCloser, TourOverlay } from "../components/onboarding/TourOverlay";
+import { coverageFromCounts } from "../lib/onboarding/sample";
+import { isTourBeat } from "../lib/onboarding/state";
+import { resolveTourQueue } from "../lib/onboarding/tour";
+import { useAuthStore } from "../store/authStore";
 import { useOfflineCapabilities } from "../store/connectivityStore";
 import { selectVerdictCounts, useHandoffStore } from "../store/handoffStore";
+import { useOnboardingStore } from "../store/onboardingStore";
 import { useUiStore } from "../store/uiStore";
 
 /**
@@ -54,8 +68,76 @@ export function VerifyScreen() {
   const selectedClaimId = useUiStore((s) => s.selectedClaimId);
   const openDrawer = useUiStore((s) => s.openDrawer);
 
+  const offlineDemo = useAuthStore((s) => s.offlineDemo);
   const app = useMemo(() => getFirebaseApp(), []);
   const db = useMemo(() => getDb(app), [app]);
+
+  /**
+   * 3.3.1 — a 👍/👎 on one claim.
+   *
+   * FIRE-AND-FORGET BY DESIGN. The widget has already shown its confirmation by
+   * the time this can fail; a rejected feedback write must not produce an error
+   * banner over a results screen full of correct verdicts. The failure is
+   * swallowed here and logged, and the schema's `userFeedback` simply stays
+   * absent — which is the truthful state.
+   *
+   * The optimistic path matters for a second reason: `subscribeToClaims` is
+   * already streaming, so the doc update re-renders the card with the new
+   * feedback without any local state to keep in sync.
+   */
+  const submitFeedback = useCallback(
+    async (
+      claim: ClaimDoc,
+      input: {
+        sentiment: "positive" | "negative";
+        reason: NegativeReason | null;
+        detail: string | null;
+      }
+    ) => {
+      /*
+       * Analytics goes FIRST and is fire-and-forget. The event records the
+       * user's intent at the moment they clicked; the Firestore write records
+       * whether it persisted. Correlating the two is how a 👎 that never saved
+       * becomes visible instead of invisible.
+       *
+       * Routed through the 3.3.3 catalog rather than a bespoke logger, so there
+       * is one place that knows what an event is called and what it carries.
+       */
+      const analytics = createAnalyticsLayer(offlineDemo ? null : app);
+      const shared = {
+        verdict: (claim.verdict ?? "UNKNOWN") as VerdictLabel,
+        claim_type: claim.claimType as ClaimTypeLabel,
+        inference_source: claim.extractionSource as InferenceSourceLabel,
+      };
+      if (input.sentiment === "positive") {
+        analytics.emit({ name: "verdict_feedback_positive", params: shared });
+      } else {
+        analytics.emit({
+          name: "verdict_feedback_negative",
+          params: {
+            ...shared,
+            feedback_category: (input.reason ?? "other") as FeedbackCategoryLabel,
+          },
+        });
+      }
+
+      try {
+        await setClaimFeedback(db, {
+          handoffId: claim.handoffId,
+          claimId: claim.id,
+          feedback: {
+            sentiment: input.sentiment,
+            reason: input.reason,
+            detail: input.detail,
+            at: new Date().toISOString(),
+          },
+        });
+      } catch (err) {
+        console.warn("[proofline] feedback not saved", err);
+      }
+    },
+    [app, db, offlineDemo]
+  );
 
   useEffect(() => {
     if (!handoffId || handoffId === "pending") return;
@@ -87,6 +169,45 @@ export function VerifyScreen() {
 
   const counts = selectVerdictCounts(claims);
   const allClassified = claims.length > 0 && claims.every((c) => c.verdict !== null);
+
+  /*
+   * Onboarding, step 2 and step 3.
+   *
+   * Read straight from the store — the tour is a property of this session, and
+   * threading it through props from HomeScreen would tie two screens together
+   * for the sake of four booleans.
+   */
+  const onboarding = useOnboardingStore((s) => s.state);
+  const onboardingNext = useOnboardingStore((s) => s.next);
+  const onboardingSkip = useOnboardingStore((s) => s.skipNow);
+  const onboardingFinish = useOnboardingStore((s) => s.finish);
+  /*
+   * Anchors measured by the overlay on the previous frame. Held in local state,
+   * not the store: it changes on every reflow and is meaningless outside this
+   * screen.
+   */
+  const [anchors, setAnchors] = useState<Set<string>>(() => new Set());
+
+  const tourActive =
+    onboarding.status === "in_progress" &&
+    onboarding.path === "sample" &&
+    isTourBeat(onboarding.beat);
+
+  const tourQueue = resolveTourQueue({
+    present: anchors,
+    verdicts: coverageFromCounts(counts as unknown as Record<string, number>),
+    drawerOpen,
+  });
+
+  /*
+   * The queue is authoritative, not the stored beat.
+   *
+   * A resumed session may be parked on `tour-override` from a previous run, and
+   * the current screen may have no drawer open and no contradiction. Snapping to
+   * the first resolvable beat — rather than trusting the stored one — is what
+   * stops the overlay rendering a coach mark with no target.
+   */
+  const tourBeat = tourQueue.includes(onboarding.beat) ? onboarding.beat : (tourQueue[0] ?? null);
   const processing = !allClassified && store.step !== "error";
   const contradictions = counts.CONTRADICTED;
 
@@ -134,7 +255,9 @@ export function VerifyScreen() {
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.25 }}
           >
-            <h1 className="text-xl font-semibold tracking-tight">Verifying handoff</h1>
+            <h1 data-testid="processing-heading" className="text-xl font-semibold tracking-tight">
+              Verifying handoff
+            </h1>
             <p className="mt-1 text-sm text-slate-400">
               Reading your diff, extracting claims, and checking each one against the evidence.
             </p>
@@ -153,6 +276,31 @@ export function VerifyScreen() {
                   escalationReason={store.escalationReason}
                 />
               </div>
+
+              {/*
+                Step 2 of 3 (3.2.1) — first-run only. The hint follows the
+                pipeline step rather than appearing on a timer, so it is always
+                describing what is on screen at that moment.
+              */}
+              <ProcessingHint
+                currentStep={store.step}
+                seen={onboarding.seen}
+                onSeen={(beat) => {
+                  /*
+                   * Mark seen WITHOUT advancing the beat.
+                   *
+                   * The processing hints are informational overlays on a screen
+                   * the user does not control; advancing the step-3 tour cursor
+                   * from here would skip a coach mark they have not seen.
+                   */
+                  const current = useOnboardingStore.getState().state;
+                  if (!current.seen.includes(beat)) {
+                    useOnboardingStore.setState({
+                      state: { ...current, seen: [...current.seen, beat] },
+                    });
+                  }
+                }}
+              />
             </div>
 
             {/* Claims appear as soon as Stage 1 finishes, before verdicts land. */}
@@ -164,6 +312,7 @@ export function VerifyScreen() {
                     claim={claim}
                     index={index}
                     onOpenEvidence={() => openDrawer(claim.id)}
+                    onFeedback={(input) => submitFeedback(claim, input)}
                   />
                 ))}
               </div>
@@ -176,7 +325,11 @@ export function VerifyScreen() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.25 }}
           >
-            <div className="flex flex-wrap items-start justify-between gap-3">
+            <div
+              data-testid="screen-verify"
+              data-step={store.step}
+              className="flex flex-wrap items-start justify-between gap-3"
+            >
               <div>
                 <h1 className="text-xl font-semibold tracking-tight">
                   {store.step === "error" ? "Verification failed" : "Verification complete"}
@@ -202,6 +355,7 @@ export function VerifyScreen() {
               {allClassified && canExport ? (
                 <button
                   type="button"
+                  data-testid="btn-export"
                   onClick={() => navigate(`/export/${handoffId}`)}
                   className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-400"
                 >
@@ -247,6 +401,43 @@ export function VerifyScreen() {
                 ))}
             </div>
 
+            {tourActive && tourBeat ? (
+              <TourOverlay
+                beat={tourBeat}
+                onFoundAnchors={setAnchors}
+                onNext={() => {
+                  /*
+                   * Advance against the RESOLVED queue. Passing it in means a
+                   * beat whose target disappeared between measurement and click
+                   * is skipped rather than pointing at nothing.
+                   */
+                  const remaining = tourQueue.filter((b) => !onboarding.seen.includes(b));
+                  const after = remaining.indexOf(tourBeat);
+                  const nextBeat = remaining[after + 1];
+                  if (nextBeat === undefined) {
+                    onboardingFinish();
+                  } else {
+                    onboardingNext(tourQueue);
+                  }
+                }}
+                onSkip={onboardingSkip}
+              />
+            ) : null}
+
+            {/*
+              The closer (step 3's closing CTA) appears only once the tour is
+              over. Rendering it underneath the last coach mark would put two
+              competing calls to action on screen.
+            */}
+            {onboarding.status === "completed" && onboarding.path === "sample" ? (
+              <TourCloser
+                onStart={() => {
+                  navigate("/", { replace: true });
+                  useOnboardingStore.getState().reset();
+                }}
+              />
+            ) : null}
+
             {claims.length === 0 ? (
               <div className="mt-5 rounded-xl border border-white/10 bg-slate-900/40 p-8 text-center">
                 <p className="text-sm text-slate-300">No verifiable claims were found.</p>
@@ -263,6 +454,7 @@ export function VerifyScreen() {
                     claim={claim}
                     index={index}
                     onOpenEvidence={() => openDrawer(claim.id)}
+                    onFeedback={(input) => submitFeedback(claim, input)}
                   />
                 ))}
               </div>
