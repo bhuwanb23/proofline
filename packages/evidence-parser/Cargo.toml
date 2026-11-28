@@ -16,6 +16,21 @@ serde = { version = "1", features = ["derive"] }
 serde-wasm-bindgen = "0.6"
 js-sys = "0.3"
 
+# Phase 2.6.1 — the WASM binding boundary.
+#
+# `cargo test` exercises the parsing logic natively and never crosses the
+# JS/WASM boundary: it calls `parse_evidence`, which returns a `JsValue`, but
+# only ever inspects the Rust values before that conversion. The serialization
+# itself — camelCase renames, `None` → `null` vs omitted, a `usize` arriving as
+# a JS number rather than a bigint — is exactly the part that breaks silently in
+# a browser and is untestable natively.
+#
+# `wasm-bindgen-test` runs these under headless Chrome via
+# `wasm-pack test --headless --chrome`. They are a dev-dependency so a native
+# `cargo test` build does not pull them in.
+[dev-dependencies]
+wasm-bindgen-test = "0.3"
+
 [profile.release]
 # opt-level = 3, NOT "z". Measured, not assumed (Phase 2.4).
 #

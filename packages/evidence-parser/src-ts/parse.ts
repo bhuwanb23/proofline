@@ -168,6 +168,21 @@ export function parseDiff(raw: string): {
   let binaryFiles = 0;
   let submodules = 0;
 
+  /*
+   * Count `diff --git` headers, not distinct paths.
+   *
+   * A rename legitimately contributes TWO entries to `filePaths` (old and new)
+   * but is ONE changed file. `seen.size` was used here, so a rename reported
+   * two files changed — and the Rust implementation did the same thing for a
+   * different reason (it measured `file_paths.len()`). Both disagreed with the
+   * fixture that was supposed to pin the behaviour, which is how the bug
+   * survived: the fixture asserted 2, so it agreed with the wrong answer.
+   *
+   * `filePaths` still lists both paths — that is useful for the drawer, which
+   * shows what moved where — but `filesChanged` is the count a verdict cites.
+   */
+  let changedFiles = 0;
+
   // `rename from`/`rename to` pairs arrive as separate lines; tracking the
   // pending source lets one renamed file contribute both paths to one count.
   let pendingRenameFrom: string | null = null;
@@ -177,6 +192,7 @@ export function parseDiff(raw: string): {
       sawHeader = true;
       inHunk = false;
       pendingRenameFrom = null;
+      changedFiles += 1;
       // Register the destination path from the header itself. Binary files have
       // no +++/--- lines at all, so waiting for them loses the file entirely —
       // and a diff of only images would report "0 files changed" while showing
@@ -307,7 +323,10 @@ export function parseDiff(raw: string): {
 
   return {
     stats: {
-      filesChanged: seen.size,
+      // Falls back to the path count when no header was seen: a hand-written
+      // or truncated diff can list paths without headers, and reporting 0 would
+      // hide files that are really there.
+      filesChanged: changedFiles > 0 ? changedFiles : seen.size,
       insertions,
       deletions,
       filePaths,

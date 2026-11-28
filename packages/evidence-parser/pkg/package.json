@@ -1,0 +1,17 @@
+{
+  "name": "proofline-evidence-parser",
+  "type": "module",
+  "description": "Deterministic diff and test-output parser for Proofline. No network, no AI.",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "files": [
+    "proofline_evidence_parser_bg.wasm",
+    "proofline_evidence_parser.js",
+    "proofline_evidence_parser.d.ts"
+  ],
+  "main": "proofline_evidence_parser.js",
+  "types": "proofline_evidence_parser.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

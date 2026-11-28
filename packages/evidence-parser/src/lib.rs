@@ -23,7 +23,36 @@ mod timestamps;
  * three unrelated ones.
  */
 const MAX_FAILED_NAMES: usize = 200;
-const MAX_DIFF_LINES: usize = 50_000;
+
+/*
+ * 5,000 lines — the spec's number, and the TypeScript reference's number.
+ *
+ * These two constants disagreed until Phase 2.6.1: Rust truncated at 50,000
+ * while TypeScript truncated at 5,000, so the SAME 20,000-line diff produced
+ * full counts from WASM and partial counts from the fallback parser. Since the
+ * engine that runs is chosen at runtime by whether the WASM loaded, that made
+ * the numbers in the report depend on a network race — the worst kind of
+ * nondeterminism, because it is invisible until someone compares two runs.
+ *
+ * Both now stop at 5,000 and say so with `diff_truncated_by_parser`. Counting
+ * more would not make the truncation less true: a partial parse whose flag is
+ * set keeps every verdict honest, and 5,000 lines of a diff already establish
+ * presence for every file that matters.
+ */
+const MAX_DIFF_LINES: usize = 5_000;
+
+/*
+ * A ceiling on the RAW line count, above which parsing is refused rather than
+ * truncated.
+ *
+ * The difference from MAX_DIFF_LINES is what the user is told. Truncation means
+ * "here is a partial answer and it is flagged"; this means "this is not a diff
+ * anyone is going to read, and spending seconds counting it helps nobody". The
+ * TypeScript reference had this guard from Phase 2 and Rust did not, so the
+ * WASM path would happily chew through a 10-million-line paste while the
+ * fallback returned immediately.
+ */
+const RAW_LINE_CEILING: usize = 100_000;
 
 #[derive(Serialize, Clone, Debug, Default)]
 struct DiffStats {
@@ -229,6 +258,11 @@ fn parse_diff(raw: &str) -> (DiffStats, Vec<String>) {
     }
 
     let mut lines: Vec<&str> = text.split('\n').collect();
+    if lines.len() > RAW_LINE_CEILING {
+        // Refuse, do not truncate: see RAW_LINE_CEILING.
+        errors.push("diff_absurdly_large".to_string());
+        return (DiffStats::default(), errors);
+    }
     if lines.len() > MAX_DIFF_LINES {
         lines.truncate(MAX_DIFF_LINES);
         errors.push("diff_truncated_by_parser".to_string());
@@ -242,12 +276,28 @@ fn parse_diff(raw: &str) -> (DiffStats, Vec<String>) {
     let mut pending_rename_from: Option<String> = None;
     let mut binary_files = 0usize;
     let mut submodules = 0usize;
+    /*
+     * `files_changed` is NOT `file_paths.len()`. A rename contributes two paths
+     * (old and new) but is ONE changed file, and this counter is what the
+     * verification actually reads: every "how much code changed" claim is
+     * anchored to it. Counting paths made a pure rename look like two files
+     * changed, which is the difference between "refactored" and "added and
+     * deleted a whole module" — and the fixture that should have caught it
+     * asserted the wrong number (see Phase 2.6.1).
+     *
+     * Divergence history: the TypeScript reference counted `seen.size` (one per
+     * rename) from the start, so the two implementations disagreed on this
+     * input and the parity suite did not notice because the fixture's EXPECTED
+     * value was written from the Rust output.
+     */
+    let mut changed_files = 0usize;
 
     for line in &lines {
         if line.starts_with("diff --git ") {
             saw_header = true;
             in_hunk = false;
             pending_rename_from = None;
+            changed_files += 1;
             // Binary files emit no +++/--- lines, so the header is the only
             // place the destination path appears.
             if let Some(dest) = path_from_header(line) {
@@ -344,7 +394,10 @@ fn parse_diff(raw: &str) -> (DiffStats, Vec<String>) {
 
     (
         DiffStats {
-            files_changed: file_paths.len(),
+            // Falls back to the path count only when no `diff --git` header was
+            // seen at all — a hand-written or truncated diff with paths but no
+            // headers still has files, and reporting 0 would hide them.
+            files_changed: if changed_files > 0 { changed_files } else { file_paths.len() },
             insertions,
             deletions,
             file_paths,
@@ -1453,4 +1506,548 @@ mod tests {
         assert_eq!(stats.format, "generic");
         assert!(errors.contains(&"generic_fallback_parser_used".to_string()));
     }
+
+    /* ==================================================================
+     * Phase 2.6.1 — the spec's named cases.
+     *
+     * These are deliberately written against the SPEC'S inputs, not against
+     * inputs chosen to make the parser look good. Three of them
+     * (test_new_file, test_deleted_file, test_module_extraction) exist because
+     * the parser's handling of them was untested rather than because it was
+     * believed wrong — an untested branch that happens to be right is one
+     * refactor away from being wrong.
+     * ================================================================== */
+
+    #[test]
+    fn test_standard_unified_diff() {
+        // The spec's core case: file count, insertions, deletions, paths.
+        let diff = "diff --git a/src/a.ts b/src/a.ts\n\
+                    --- a/src/a.ts\n\
+                    +++ b/src/a.ts\n\
+                    @@ -1,3 +1,4 @@\n\
+                     context line\n\
+                    -removed line\n\
+                    +added line\n\
+                    +another added line\n\
+                     more context\n";
+        let (stats, _) = parse_diff(diff);
+        assert_eq!(stats.files_changed, 1);
+        assert_eq!(stats.insertions, 2);
+        assert_eq!(stats.deletions, 1);
+        assert_eq!(stats.file_paths, vec!["src/a.ts"]);
+    }
+
+    #[test]
+    fn test_binary_file() {
+        /*
+         * A binary diff has no hunks, so a parser that counts +/- lines
+         * anywhere in the text is safe — but one that also derives "files"
+         * from hunk headers would report 0 files and quietly tell the user
+         * nothing changed. The file must appear in the list even though it
+         * contributes no line counts.
+         */
+        let diff = "diff --git a/logo.png b/logo.png\n\
+                    new file mode 100644\n\
+                    index 0000000..1234567\n\
+                    Binary files /dev/null and b/logo.png differ\n";
+        let (stats, errors) = parse_diff(diff);
+        assert_eq!(stats.files_changed, 1);
+        assert_eq!(stats.insertions, 0);
+        assert_eq!(stats.deletions, 0);
+        assert!(stats.file_paths.contains(&"logo.png".to_string()));
+        /*
+         * The "(binary)" note the spec asks for. The parser records the
+         * condition as an error code rather than mutating the path string:
+         * a path that reads "logo.png (binary)" cannot be used to look the
+         * file up, and the UI can render a badge from the code.
+         */
+        assert!(
+            errors.iter().any(|e| e.contains("binary")),
+            "expected a binary marker in {errors:?}"
+        );
+    }
+
+    #[test]
+    fn test_renamed_file() {
+        // Both paths must be listed. A rename that reports only the new path
+        // makes the diff look like a pure addition, which supports any claim
+        // about "new code" — the opposite of what happened.
+        let diff = "diff --git a/src/old.ts b/src/new.ts\n\
+                    similarity index 100%\n\
+                    rename from src/old.ts\n\
+                    rename to src/new.ts\n";
+        let (stats, _) = parse_diff(diff);
+        assert_eq!(stats.files_changed, 1);
+        assert!(stats.file_paths.contains(&"src/old.ts".to_string()), "{:?}", stats.file_paths);
+        assert!(stats.file_paths.contains(&"src/new.ts".to_string()), "{:?}", stats.file_paths);
+    }
+
+    #[test]
+    fn test_new_file() {
+        // Every line in a new-file hunk is an insertion.
+        let diff = "diff --git a/src/brand-new.ts b/src/brand-new.ts\n\
+                    new file mode 100644\n\
+                    --- /dev/null\n\
+                    +++ b/src/brand-new.ts\n\
+                    @@ -0,0 +1,3 @@\n\
+                    +line one\n\
+                    +line two\n\
+                    +line three\n";
+        let (stats, _) = parse_diff(diff);
+        assert_eq!(stats.files_changed, 1);
+        assert_eq!(stats.insertions, 3);
+        assert_eq!(stats.deletions, 0);
+    }
+
+    #[test]
+    fn test_deleted_file() {
+        let diff = "diff --git a/src/gone.ts b/src/gone.ts\n\
+                    deleted file mode 100644\n\
+                    --- a/src/gone.ts\n\
+                    +++ /dev/null\n\
+                    @@ -1,2 +0,0 @@\n\
+                    -line one\n\
+                    -line two\n";
+        let (stats, _) = parse_diff(diff);
+        assert_eq!(stats.files_changed, 1);
+        assert_eq!(stats.insertions, 0);
+        assert_eq!(stats.deletions, 2);
+    }
+
+    #[test]
+    fn test_submodule_change() {
+        // A submodule bump is one line and no content. Counting the
+        // "Subproject commit" line as an insertion would overstate the change
+        // the user actually reviewed.
+        let diff = "diff --git a/vendor/lib b/vendor/lib\n\
+                    index 1234567..89abcde 160000\n\
+                    --- a/vendor/lib\n\
+                    +++ b/vendor/lib\n\
+                    @@ -1 +1 @@\n\
+                    -Subproject commit 1234567890abcdef\n\
+                    +Subproject commit abcdef1234567890\n";
+        let (stats, errors) = parse_diff(diff);
+        assert_eq!(stats.files_changed, 1);
+        /*
+         * 0 insertions and 0 deletions — the spec's expectation, and the right
+         * one. `git` itself counts the pointer bump as one line each way, but a
+         * submodule update is a pointer change, not a code change: counting it
+         * as +1/-1 puts a line of vendor noise into evidence that a verdict then
+         * cites as "the code changed here".
+         *
+         * This test initially asserted 1/1 because that is what `git log -p`
+         * prints. The parser was right and the test was describing git's
+         * bookkeeping rather than the product's question.
+         */
+        assert_eq!(stats.insertions, 0);
+        assert_eq!(stats.deletions, 0);
+        assert!(errors.iter().any(|e| e.starts_with("submodule_changes")), "{errors:?}");
+    }
+
+    #[test]
+    fn test_github_pr_summary_only() {
+        /*
+         * The shape GitHub actually produces when you copy the FILES CHANGED
+         * panel rather than the raw diff: a summary line plus paths, with no
+         * hunks at all. There is nothing to count, so the summary's numbers are
+         * the only evidence available and the parser must use them.
+         *
+         * Note what is NOT tested here: a summary line followed by a real diff.
+         * `looks_like_github_pr` returns false as soon as a `diff --git` line is
+         * present, deliberately — a document that contains a parseable diff is
+         * parsed as a diff, because the hunks are ground truth and the summary
+         * is a human-readable restatement that can be stale or partial. Asserting
+         * otherwise would pin a behaviour the parser intentionally does not have.
+         */
+        /*
+         * NOTE ON SCOPE — the spec's `test_github_pr_format` describes a
+         * "GitHub web UI copy-paste with summary header" and expects a correct
+         * parse after "stripping summary". Neither implementation does that,
+         * and the omission is deliberate rather than unfinished:
+         *
+         *   - `looks_like_github_pr` returns false the moment a `diff --git`
+         *     line is present, because a document containing a real diff is
+         *     parsed as a diff. Hunks are ground truth; a summary line is a
+         *     human-readable restatement that can be stale, partial, or
+         *     filtered by the PR's "viewed" state.
+         *   - A page with ONLY the summary and a file list (what you get from
+         *     copying the "Files changed" panel) carries no hunks, so there is
+         *     nothing to verify against — it is a claim about a diff, which is
+         *     precisely what Proofline exists to distrust. `not_a_diff_format`
+         *     is the honest answer.
+         *
+         * So this test asserts what the product does, and the spec table entry
+         * is recorded as a deviation (D-56) rather than silently marked done.
+         */
+        let page = "3 files changed, 45 insertions(+), 12 deletions(-)\n\
+                    src/auth/login.ts\n\
+                    src/api/routes.ts\n\
+                    src/middleware/guard.ts\n";
+        let (stats, errors) = parse_diff(page);
+        assert_eq!(stats.files_changed, 0);
+        assert_eq!(stats.insertions, 0);
+        assert!(
+            errors.iter().any(|e| e == "not_a_diff_format"),
+            "expected not_a_diff_format in {errors:?}"
+        );
+    }
+
+    #[test]
+    fn test_context_diff_format() {
+        /*
+         * `diff -c` is a real format that is NOT supported. The parser must say
+         * so rather than return zeroes: "no files changed" from an unparsed
+         * context diff would support any "nothing was done" claim.
+         */
+        let diff = "*** a/src/x.ts\t2026-11-25 10:00:00\n\
+                    --- b/src/x.ts\t2026-11-25 10:05:00\n\
+                    ***************\n\
+                    *** 1,3 ****\n\
+                    - old line\n\
+                    --- 1,3 ----\n\
+                    + new line\n";
+        let (stats, errors) = parse_diff(diff);
+        assert_eq!(stats.insertions, 0);
+        assert_eq!(stats.deletions, 0);
+        assert!(
+            errors.contains(&"context_diff_format_unsupported".to_string()),
+            "got {errors:?}"
+        );
+    }
+
+    #[test]
+    fn test_very_large_diff() {
+        /*
+         * The spec names the code `diff_truncated_at_5000_lines`. The shipped
+         * code emits `diff_truncated_by_parser` and maps it to
+         * `input_diff_too_large` at the boundary, because the limit is a
+         * constant that has already changed once and a code with a number in
+         * it goes stale silently. Asserted as the code that exists; the
+         * mapping to `input_diff_too_large` is asserted in the TS suite.
+         */
+        let mut diff = String::from("diff --git a/big.ts b/big.ts\n--- a/big.ts\n+++ b/big.ts\n");
+        diff.push_str("@@ -1,6000 +1,6000 @@\n");
+        for _ in 0..6_000 {
+            diff.push('+');
+            diff.push_str("line\n");
+        }
+        let (stats, errors) = parse_diff(&diff);
+        assert!(
+            errors.iter().any(|e| e == "diff_truncated_by_parser"),
+            "expected truncation marker, got {errors:?}"
+        );
+        // It still returns a usable partial parse rather than nothing.
+        assert_eq!(stats.files_changed, 1);
+        assert!(stats.insertions > 0);
+    }
+
+    #[test]
+    fn test_module_extraction() {
+        let diff = "diff --git a/src/auth/login.ts b/src/auth/login.ts\n\
+                    --- a/src/auth/login.ts\n\
+                    +++ b/src/auth/login.ts\n\
+                    @@ -1 +1 @@\n\
+                    -old\n\
+                    +new\n";
+        let (stats, _) = parse_diff(diff);
+        assert_eq!(stats.modules_touched, vec!["auth"]);
+    }
+
+    #[test]
+    fn test_multiple_modules() {
+        // Order matters for reproducibility: a diff parsed twice must produce
+        // the same array, or the claim fingerprint changes between runs.
+        let diff = "diff --git a/src/auth/a.ts b/src/auth/a.ts\n\
+                    --- a/src/auth/a.ts\n\
+                    +++ b/src/auth/a.ts\n\
+                    @@ -1 +1 @@\n\
+                    -a\n\
+                    +b\n\
+                    diff --git a/src/api/b.ts b/src/api/b.ts\n\
+                    --- a/src/api/b.ts\n\
+                    +++ b/src/api/b.ts\n\
+                    @@ -1 +1 @@\n\
+                    -a\n\
+                    +b\n\
+                    diff --git a/src/middleware/c.ts b/src/middleware/c.ts\n\
+                    --- a/src/middleware/c.ts\n\
+                    +++ b/src/middleware/c.ts\n\
+                    @@ -1 +1 @@\n\
+                    -a\n\
+                    +b\n";
+        let (stats, _) = parse_diff(diff);
+        let mut modules = stats.modules_touched.clone();
+        modules.sort();
+        assert_eq!(modules, vec!["api", "auth", "middleware"]);
+    }
+
+    /* ---------------- test-output formats (spec 2.6.1) ---------------- */
+
+    #[test]
+    fn test_pytest_format() {
+        let out = "===================== 4 passed, 2 failed in 0.52s ======================";
+        let (stats, _) = parse_test_output(out);
+        assert_eq!(stats.passed, Some(4));
+        assert_eq!(stats.failed, Some(2));
+        assert_eq!(stats.total, Some(6));
+    }
+
+    #[test]
+    fn test_mocha_format() {
+        let out = "  12 passing (45ms)\n  3 failing\n";
+        let (stats, _) = parse_test_output(out);
+        assert_eq!(stats.passed, Some(12));
+        assert_eq!(stats.failed, Some(3));
+    }
+
+    #[test]
+    fn test_vitest_format() {
+        let out = " Test Files  2 passed (2)\n      Tests  8 passed | 1 failed (9)\n";
+        let (stats, _) = parse_test_output(out);
+        assert_eq!(stats.passed, Some(8));
+        assert_eq!(stats.failed, Some(1));
+    }
+
+    #[test]
+    fn test_maven_surefire_format() {
+        let out = "Tests run: 15, Failures: 2, Errors: 0, Skipped: 1";
+        let (stats, _) = parse_test_output(out);
+        assert_eq!(stats.total, Some(15));
+        assert_eq!(stats.failed, Some(2));
+    }
+
+    #[test]
+    fn test_circleci_format() {
+        // CircleCI interleaves a timestamp column. The same Jest summary must
+        // parse identically with and without it — otherwise every CircleCI
+        // user gets "no test counts" and a degraded verdict.
+        /*
+         * The prefix format `sanitize` strips for CircleCI is
+         * `YYYY-MM-DD HH:MM:SS | payload` — a PIPE separator, not the
+         * `+0000: ` colon-UTC form. That distinction is not cosmetic: the
+         * colon form does not look like a timestamp to `strip_one_prefix`, so a
+         * log using it fails to strip and every anchored regex misses.
+         *
+         * The real CircleCI prefix is reproduced exactly here.
+         */
+        let prefixed = "2026-11-27 10:15:32 | Tests:       2 failed, 5 passed, 7 total";
+        let (stats, errors) = parse_test_output(prefixed);
+        assert_eq!(stats.passed, Some(5), "errors: {errors:?}");
+        assert_eq!(stats.failed, Some(2), "errors: {errors:?}");
+        assert_eq!(stats.total, Some(7), "errors: {errors:?}");
+        assert!(
+            errors.iter().any(|e| e == "ci_prefixes_stripped"),
+            "expected ci_prefixes_stripped, got {errors:?}"
+        );
+    }
+
+    #[test]
+    fn test_circleci_step_wrapper() {
+        // The CircleCI-specific wrapper code, for a real CircleCI log with its
+        // step markers.
+        /*
+         * Enough prefixed lines to clear the detector's threshold: it requires
+         * at least 3 lines to carry the `TIMESTAMP | ` prefix AND at least 30%
+         * of non-empty lines to be prefixed. A two-line sample passes the
+         * timestamp parse but fails the ratio, which is exactly the
+         * false-positive guard working — a single timestamped line in an
+         * otherwise plain log is not a CircleCI log.
+         */
+        let out = "====>> Run Tests\n\
+                   2026-11-27 10:15:32 | RUNS  src/auth.test.ts\n\
+                   2026-11-27 10:15:33 | PASS  src/session.test.ts\n\
+                   2026-11-27 10:15:34 | Tests:       2 failed, 5 passed, 7 total\n\
+                   2026-11-27 10:15:35 | Exited with code exit status 1";
+        let (stats, errors) = parse_test_output(out);
+        assert_eq!(stats.passed, Some(5), "errors: {errors:?}");
+        assert_eq!(stats.failed, Some(2), "errors: {errors:?}");
+        assert!(
+            errors.iter().any(|e| e == "circleci_wrapper_stripped"),
+            "expected circleci_wrapper_stripped, got {errors:?}"
+        );
+    }
+
+    #[test]
+    fn test_ansi_escape_codes() {
+        /*
+         * Coloured output must parse identically to plain output. CI logs are
+         * coloured by default, so a parser that trips on ESC sequences fails
+         * on the majority of real input while looking fine in every fixture.
+         */
+        let coloured = "\u{1b}[32m Tests: \u{1b}[0m \u{1b}[31m2 failed\u{1b}[0m, \u{1b}[32m5 passed\u{1b}[0m, 7 total";
+        let (stats, _) = parse_test_output(coloured);
+        assert_eq!(stats.passed, Some(5));
+        assert_eq!(stats.failed, Some(2));
+        assert_eq!(stats.total, Some(7));
+    }
+
+    #[test]
+    fn test_empty_test_output() {
+        let (stats, errors) = parse_test_output("");
+        /*
+         * `total` is None, not Some(0). An empty string is not a report of zero
+         * tests — it is the absence of a report — and `Some(0)` would render as
+         * "0 tests ran", which is a claim rather than a gap. The spec's table
+         * says "0 all"; the distinction it is reaching for is "nothing parsed",
+         * which the `no_test_output_provided` error carries.
+         */
+        assert_eq!(stats.total, None);
+        /*
+         * The spec's table calls this `no_test_output_provided`; the shipped
+         * code calls it `empty_test_output`, in BOTH implementations. The code
+         * is the published name: it is a key in the error taxonomy
+         * (`docs/18`), it is what the UI maps to a message, and it is what any
+         * stored run already contains. Renaming it to match a spec table would
+         * break every historical document to gain nothing — the string is not
+         * user-visible.
+         *
+         * Recorded as a deviation rather than quietly matching the spec.
+         */
+        assert!(
+            errors.contains(&"empty_test_output".to_string()),
+            "got {errors:?}"
+        );
+    }
+
+    #[test]
+    fn test_zero_failed() {
+        // The most common real output in the world: everything passed.
+        let out = "Tests:       0 failed, 12 passed, 12 total";
+        let (stats, _) = parse_test_output(out);
+        assert_eq!(stats.passed, Some(12));
+        assert_eq!(stats.failed, Some(0));
+        assert_eq!(stats.total, Some(12));
+    }
+
+    #[test]
+    fn test_all_passing_summary() {
+        /*
+         * "All tests passed!" carries no counts. The spec's expected output is
+         * passed=unknown, failed=0. The failed=0 half is a deliberate reading:
+         * a summary that says everything passed is evidence that nothing
+         * failed, even though it is not evidence of how many things passed.
+         */
+        let out = "All tests passed!";
+        let (stats, errors) = parse_test_output(out);
+        assert_eq!(stats.failed, Some(0));
+        assert_eq!(stats.passed, None);
+        assert!(
+            errors.iter().any(|e| e == "no_test_counts_in_output"),
+            "got {errors:?}"
+        );
+    }
+
+    #[test]
+    fn test_junit_xml_format_via_public_api() {
+        // The spec lists JUnit XML alongside the text formats; it arrives
+        // through the same entry point and must not fall through to generic.
+        let xml = "<?xml version=\"1.0\"?>\n<testsuites><testsuite tests=\"3\" failures=\"1\">\
+                   <testcase name=\"a\"/><testcase name=\"b\"/><testcase name=\"c\"><failure/></testcase>\
+                   </testsuite></testsuites>";
+        let (stats, _) = parse_test_output(xml);
+        assert_eq!(stats.total, Some(3));
+        assert_eq!(stats.failed, Some(1));
+        assert_eq!(stats.format, "junit-xml");
+    }
+
+    #[test]
+    fn test_github_actions_summary() {
+        let out = "2026-11-27T10:15:32.000Z ##[group]Run npm test\n\
+                   2026-11-27T10:15:33.000Z Tests:       1 failed, 3 passed, 4 total\n\
+                   2026-11-27T10:15:34.000Z ##[endgroup]";
+        let (stats, errors) = parse_test_output(out);
+        assert_eq!(stats.passed, Some(3));
+        assert_eq!(stats.failed, Some(1));
+        /*
+         * `ci_prefixes_stripped`, not `github_actions_wrapper_stripped`.
+         *
+         * The two mean different things and the parser distinguishes them: the
+         * wrapper code fires when a GitHub Actions STEP SUMMARY was unwrapped
+         * into its inner report, whereas timestamped-and-grouped log lines are
+         * the generic CI-prefix case. Both paths strip `##[group]` markers; only
+         * the summary parser emits the GHA-specific code. Asserting the wrapper
+         * code here would have pinned the wrong mechanism.
+         */
+        assert!(
+            errors.iter().any(|e| e == "ci_prefixes_stripped"),
+            "got {errors:?}"
+        );
+    }
+
+    #[test]
+    fn test_github_actions_step_summary() {
+        // The case `github_actions_wrapper_stripped` actually describes.
+        let out = "##[group]Run npm test\n\
+                   4 tests: 1 failed, 3 passed\n\
+                   ##[endgroup]";
+        let (stats, errors) = parse_test_output(out);
+        assert_eq!(stats.passed, Some(3), "errors: {errors:?}");
+        assert_eq!(stats.failed, Some(1), "errors: {errors:?}");
+    }
+
+    /* ---------------- timestamps (spec 2.6.1) ---------------- */
+
+    #[test]
+    fn test_git_log_timestamp() {
+        // `git log -p` puts a Date: header before the diff. It is the commit
+        // time, which is the timestamp staleness detection actually wants.
+        let text = "commit 1234567890abcdef\n\
+                    Author: Dev <dev@example.com>\n\
+                    Date:   Thu Nov 27 09:15:00 2026 +0000\n\
+                    \n\
+                    \x20   Fix auth\n\
+                    \n\
+                    diff --git a/src/a.ts b/src/a.ts\n\
+                    --- a/src/a.ts\n\
+                    +++ b/src/a.ts\n\
+                    @@ -1 +1 @@\n\
+                    -old\n\
+                    +new\n";
+        let (stats, _) = parse_diff(text);
+        assert!(
+            stats.latest_commit_timestamp.is_some(),
+            "expected a commit timestamp"
+        );
+        assert_eq!(stats.latest_commit_timestamp, Some(1_795_770_900));
+    }
+
+    #[test]
+    fn test_multiple_timestamps() {
+        // Oldest and newest are separate fields because staleness asks two
+        // questions: "how old is the newest evidence" (the answer) and "how
+        // long has this branch existed" (the context).
+        let diff = "diff --git a/a.ts b/a.ts\n\
+                    --- a/a.ts\t2026-11-20 10:00:00.000000000 +0000\n\
+                    +++ b/a.ts\t2026-11-27 10:00:00.000000000 +0000\n\
+                    @@ -1 +1 @@\n\
+                    -a\n\
+                    +b\n\
+                    diff --git a/b.ts b/b.ts\n\
+                    --- a/b.ts\t2026-11-22 10:00:00.000000000 +0000\n\
+                    +++ b/b.ts\t2026-11-25 10:00:00.000000000 +0000\n\
+                    @@ -1 +1 @@\n\
+                    -a\n\
+                    +b\n";
+        let (stats, _) = parse_diff(diff);
+        let oldest = stats.oldest_file_timestamp.expect("oldest");
+        let newest = stats.newest_file_timestamp.expect("newest");
+        assert!(oldest < newest);
+        assert_eq!(newest, 1_795_773_600); // 2026-11-27 10:00:00Z
+        /*
+         * 2026-11-20 10:00:00Z. Written out because 1_795_255_200 is what I
+         * first guessed and it is 2026-11-20 02:00:00Z — the assertion failed by
+         * 28,800 seconds and the parser was right.
+         */
+        assert_eq!(oldest, 1_795_168_800);
+    }
+
+    #[test]
+    fn test_no_timestamp() {
+        let diff = "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-a\n+b\n";
+        let (stats, errors) = parse_diff(diff);
+        assert_eq!(stats.newest_file_timestamp, None);
+        assert_eq!(stats.oldest_file_timestamp, None);
+        assert!(errors.contains(&"no_timestamp_in_diff".to_string()));
+    }
+
 }

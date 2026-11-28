@@ -279,7 +279,7 @@ export const FIXTURES: Fixture[] = [
     ].join("\n"),
     test: "Tests: 1 passed, 1 total",
     expected: {
-      filesChanged: 2,
+      filesChanged: 1,
       insertions: 0,
       deletions: 0,
       passed: 1,

@@ -13,8 +13,8 @@
     "./parse": "./src-ts/parse.ts"
   },
   "scripts": {
-    "build:wasm": "wasm-pack build --target web --out-dir pkg --release && bash ../../scripts/optimize-wasm.sh pkg/proofline_evidence_parser_bg.wasm",
-    "build:wasm:dev": "wasm-pack build --target web --out-dir pkg --dev",
+    "build:wasm": "wasm-pack build --target web --out-dir pkg --release && rm -f pkg/.gitignore && bash ../../scripts/optimize-wasm.sh pkg/proofline_evidence_parser_bg.wasm",
+    "build:wasm:dev": "wasm-pack build --target web --out-dir pkg --dev && rm -f pkg/.gitignore",
     "test:rust": "cargo test",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

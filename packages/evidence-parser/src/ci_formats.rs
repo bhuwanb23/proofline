@@ -85,37 +85,34 @@ pub fn looks_like_github_actions(raw: &str) -> bool {
 /// `X passed, Y failed` anywhere in the text.
 fn parse_summary_line(text: &str) -> Option<(Option<usize>, Option<usize>)> {
     for line in text.lines() {
-        if let Some(pos) = line.find(" passed") {
-            // Walk back over the digits before " passed".
-            let bytes = line[..pos].as_bytes();
-            let mut i = bytes.len();
-            while i > 0 && bytes[i - 1].is_ascii_digit() {
-                i -= 1;
-            }
-            if i == bytes.len() {
-                continue;
-            }
-            let passed: usize = match line[i..pos].trim().parse() {
-                Ok(v) => v,
-                Err(_) => continue,
-            };
-            // Look for a failure count after it.
-            let tail = &line[pos..];
-            if let Some(fpos) = tail.find(" failed") {
-                let tb = tail[..fpos].as_bytes();
-                let mut j = tb.len();
-                while j > 0 && tb[j - 1].is_ascii_digit() {
-                    j -= 1;
-                }
-                let failed = if j < tb.len() {
-                    tail[j..fpos].trim().parse::<usize>().ok()
-                } else {
-                    None
-                };
-                return Some((Some(passed), failed));
-            }
+        /*
+         * ORDER MATTERS, and the old code assumed one order.
+         *
+         * Runners emit both `3 passed, 1 failed` (Vitest, Go, Mocha) and
+         * `1 failed, 3 passed` (pytest, and GitHub step-summary tables). The
+         * first version of this function only ever looked for " failed" AFTER
+         * the " passed" it had found, so the second order returned
+         * `passed: Some(3), failed: None` — and `failed: None` is what makes the
+         * "all tests passed" guard fire, turning a known failure count into
+         * "we cannot tell". A one-failure run then rendered as a passing run
+         * with an unknown failure count, which is the single most dangerous
+         * misreading in the product.
+         *
+         * Both directions are searched now and the counts are order-independent.
+         */
+        let passed = count_before(line, " passed");
+        let failed = count_before(line, " failed");
+
+        if passed.is_some() || failed.is_some() {
+            /*
+             * Require at least one real count and at least one of the two
+             * words, so a stray sentence containing "passed" (a test NAME,
+             * a prose summary) does not become a scorecard.
+             */
+            return Some((passed, failed));
         }
-        // `**N passed**` with a separate `0 failed`.
+
+        // `**N passed**` with a separate `0 failed` and no adjacent digit.
         if line.contains(" passed") && line.contains("0 failed") {
             if let Some(p) = first_number(line) {
                 return Some((Some(p), Some(0)));
@@ -123,6 +120,24 @@ fn parse_summary_line(text: &str) -> Option<(Option<usize>, Option<usize>)> {
         }
     }
     None
+}
+
+/// The integer immediately preceding `suffix` on this line, if there is one.
+///
+/// `"1 failed, 3 passed"` → `count_before(line, " passed") == Some(3)`.
+/// Deliberately narrow: it walks back over digits only, so `"Tests: 12 passed"`
+/// works but `"3 of 3 passed"` does not silently become 3-of-3 arithmetic.
+fn count_before(line: &str, suffix: &str) -> Option<usize> {
+    let pos = line.find(suffix)?;
+    let bytes = line[..pos].as_bytes();
+    let mut i = bytes.len();
+    while i > 0 && bytes[i - 1].is_ascii_digit() {
+        i -= 1;
+    }
+    if i == bytes.len() {
+        return None;
+    }
+    line[i..pos].trim().parse().ok()
 }
 
 fn first_number(text: &str) -> Option<usize> {
