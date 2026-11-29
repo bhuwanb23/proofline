@@ -149,6 +149,50 @@ export const HandoffSchema = z.object({
   claimCount: z.number().int().nonnegative().default(0),
   classifiedCount: z.number().int().nonnegative().default(0),
 
+  /**
+   * 4.2.4 / 4.2.5 — the per-handoff verdict tally, DENORMALISED from the claims
+   * subcollection.
+   *
+   * Both the weekly summary and the 8-week history chart need "how many
+   * contradictions did this handoff surface". The claims live in a
+   * subcollection, so answering that from source means one extra read per
+   * handoff: 20 reads for the history page, and 7 days x every team for the
+   * weekly job. The stacked bar chart would cost more Firestore reads than the
+   * rest of the app combined, for a number the write path already knows.
+   *
+   * Written once, when classification completes — at which point every claim's
+   * verdict is known. Defaults to all-zero so a handoff that has not been
+   * classified yet is distinguishable from one that found nothing: a draft with
+   * `classifiedCount: 0` and `supported: 0` is not "no contradictions", it is
+   * "not yet checked", and the chart must not draw it as green.
+   */
+  verdictCounts: z
+    .object({
+      SUPPORTED: z.number().int().nonnegative().default(0),
+      CONTRADICTED: z.number().int().nonnegative().default(0),
+      UNSUPPORTED: z.number().int().nonnegative().default(0),
+      STALE: z.number().int().nonnegative().default(0),
+      UNKNOWN: z.number().int().nonnegative().default(0),
+    })
+    .default({
+      SUPPORTED: 0,
+      CONTRADICTED: 0,
+      UNSUPPORTED: 0,
+      STALE: 0,
+      UNKNOWN: 0,
+    }),
+
+  /**
+   * How many verdicts a human corrected, denormalised for the same reason.
+   *
+   * 4.2.4's summary reports `overridesApplied`. Derived from claims it is
+   * another N+1; recorded here it is one field. Kept separate from
+   * `verdictCounts` because an override REPLACES a verdict — the tally counts
+   * what the user finally sees, and the override count says how often that was
+   * not what the tool said.
+   */
+  overriddenCount: z.number().int().nonnegative().default(0),
+
   routing: z.object({
     extraction: z.enum(["on_device", "in_cloud"]),
     judgement: z.enum(["on_device", "in_cloud"]),

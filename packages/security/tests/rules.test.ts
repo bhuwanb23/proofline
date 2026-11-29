@@ -507,6 +507,114 @@ describe("claim updates — the two legitimate writers, and nothing else", () =>
     ).rejects.toThrow();
   });
 
+  /* ── 4.4.1 — the feedback-loop fields on the override path ─────────── */
+
+  it("allows an override that records the model's original reasoning", async () => {
+    const testEnv = requiresEmulator();
+    await seedHandoff();
+    await seedClaim({ ...VALID_VERDICT });
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`handoffs/${HANDOFF}/claims/c1`).update({
+        verdict: "SUPPORTED",
+        verdictSource: "human_override",
+        verdictReasoning: "the failing test is unrelated",
+        humanCorrected: true,
+        originalVerdict: "CONTRADICTED",
+        citedAtomIds: [],
+        originalReasoning: "1 of 12 tests failed, which contradicts 'all tests pass'.",
+        overrideReason: "that test is known-flaky and already tracked in #812",
+        deterministicEvidence: { filesChanged: 2, testsPassed: 11, testsFailed: 1 },
+        updatedAt: "2026-11-27T00:05:00.000Z",
+      })
+    ).resolves.toBeUndefined();
+  });
+
+  it("allows null feedback fields, so a reason-less override still works", async () => {
+    // The reason input is optional in the drawer. Requiring a non-empty reason
+    // would block a legitimate override on a mandatory field the UI does not
+    // enforce.
+    const testEnv = requiresEmulator();
+    await seedHandoff();
+    await seedClaim({ ...VALID_VERDICT });
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`handoffs/${HANDOFF}/claims/c1`).update({
+        verdict: "SUPPORTED",
+        verdictSource: "human_override",
+        verdictReasoning: "Set by you, overriding contradicted.",
+        humanCorrected: true,
+        originalVerdict: "CONTRADICTED",
+        citedAtomIds: [],
+        originalReasoning: null,
+        overrideReason: null,
+        deterministicEvidence: null,
+        updatedAt: "2026-11-27T00:05:00.000Z",
+      })
+    ).resolves.toBeUndefined();
+  });
+
+  it("rejects deterministicEvidence with an unlisted key", async () => {
+    /*
+     * The allowlist is what stops the field from becoming a general-purpose
+     * blob on a client-writable path.
+     */
+    const testEnv = requiresEmulator();
+    await seedHandoff();
+    await seedClaim({ ...VALID_VERDICT });
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`handoffs/${HANDOFF}/claims/c1`).update({
+        verdict: "SUPPORTED",
+        verdictSource: "human_override",
+        verdictReasoning: "x",
+        humanCorrected: true,
+        originalVerdict: "CONTRADICTED",
+        citedAtomIds: [],
+        deterministicEvidence: { arbitraryPayload: "a".repeat(100) },
+        updatedAt: "2026-11-27T00:05:00.000Z",
+      })
+    ).rejects.toThrow();
+  });
+
+  it("rejects an oversized overrideReason", async () => {
+    const testEnv = requiresEmulator();
+    await seedHandoff();
+    await seedClaim({ ...VALID_VERDICT });
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`handoffs/${HANDOFF}/claims/c1`).update({
+        verdict: "SUPPORTED",
+        verdictSource: "human_override",
+        verdictReasoning: "x",
+        humanCorrected: true,
+        originalVerdict: "CONTRADICTED",
+        citedAtomIds: [],
+        overrideReason: "a".repeat(2001),
+        updatedAt: "2026-11-27T00:05:00.000Z",
+      })
+    ).rejects.toThrow();
+  });
+
+  it("rejects a non-string overrideReason", async () => {
+    const testEnv = requiresEmulator();
+    await seedHandoff();
+    await seedClaim({ ...VALID_VERDICT });
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`handoffs/${HANDOFF}/claims/c1`).update({
+        verdict: "SUPPORTED",
+        verdictSource: "human_override",
+        verdictReasoning: "x",
+        humanCorrected: true,
+        originalVerdict: "CONTRADICTED",
+        citedAtomIds: [],
+        overrideReason: 42,
+        updatedAt: "2026-11-27T00:05:00.000Z",
+      })
+    ).rejects.toThrow();
+  });
+
   it("rejects rewriting claim text to fit a verdict", async () => {
     const testEnv = requiresEmulator();
     await seedHandoff();
@@ -1395,5 +1503,251 @@ describe("import cache", () => {
     const db = testEnv.authenticatedContext(ALICE).firestore();
     await db.doc(`importCache/${KEY}`).set(good());
     await expect(db.doc(`importCache/${KEY}`).delete()).rejects.toThrow();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 4.2.4 — userPreferences and weeklySummaries                        */
+/* ------------------------------------------------------------------ */
+
+describe("4.2.4 — userPreferences", () => {
+  it("lets a user read and write their own preferences", async () => {
+    const db = requiresEmulator().authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`userPreferences/${ALICE}`).set({ weeklyEmailEnabled: false })
+    ).resolves.toBeUndefined();
+    await expect(db.doc(`userPreferences/${ALICE}`).get()).resolves.toBeDefined();
+  });
+
+  it("treats an ABSENT document as the default (on) rather than denying reads", async () => {
+    // The toggle reads before it writes. A missing document must be a readable
+    // absence, not a permission error, or the settings screen cannot render.
+    const db = requiresEmulator().authenticatedContext(ALICE).firestore();
+    const snap = await db.doc(`userPreferences/${ALICE}`).get();
+    expect(snap.exists).toBe(false);
+  });
+
+  it("refuses to read someone else's preferences", async () => {
+    await requiresEmulator().withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc(`userPreferences/${ALICE}`).set({ weeklyEmailEnabled: true });
+    });
+    const mallory = requiresEmulator().authenticatedContext(MALLORY).firestore();
+    await expect(mallory.doc(`userPreferences/${ALICE}`).get()).rejects.toThrow();
+  });
+
+  it("refuses to write someone else's preferences", async () => {
+    const mallory = requiresEmulator().authenticatedContext(MALLORY).firestore();
+    await expect(
+      mallory.doc(`userPreferences/${ALICE}`).set({ weeklyEmailEnabled: false })
+    ).rejects.toThrow();
+  });
+
+  it("refuses an unknown key — the document is not a storage bucket", async () => {
+    const db = requiresEmulator().authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`userPreferences/${ALICE}`).set({ weeklyEmailEnabled: true, evil: "x".repeat(9000) })
+    ).rejects.toThrow();
+  });
+
+  it("refuses a non-boolean toggle", async () => {
+    const db = requiresEmulator().authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`userPreferences/${ALICE}`).set({ weeklyEmailEnabled: "yes" })
+    ).rejects.toThrow();
+  });
+
+  it("refuses a malformed email", async () => {
+    const db = requiresEmulator().authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`userPreferences/${ALICE}`).set({ weeklyEmailEnabled: true, email: "not-an-email" })
+    ).rejects.toThrow();
+  });
+
+  it("accepts a well-formed email", async () => {
+    const db = requiresEmulator().authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`userPreferences/${ALICE}`).set({ weeklyEmailEnabled: true, email: "a@example.com" })
+    ).resolves.toBeUndefined();
+  });
+
+  it("refuses a client DELETE, so an opt-out cannot silently revert to the default", async () => {
+    await requiresEmulator().withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc(`userPreferences/${ALICE}`).set({ weeklyEmailEnabled: false });
+    });
+    const db = requiresEmulator().authenticatedContext(ALICE).firestore();
+    await expect(db.doc(`userPreferences/${ALICE}`).delete()).rejects.toThrow();
+  });
+});
+
+describe("4.2.4 — weeklySummaries are server-written only", () => {
+  it("lets the owner READ their own summary", async () => {
+    // The summary is the product's statement about them, not their statement —
+    // but it is still about them, and the history screen shows it. Read is
+    // owner-scoped; only write is denied outright.
+    await requiresEmulator().withSecurityRulesDisabled(async (ctx) => {
+      await ctx
+        .firestore()
+        .doc(`weeklySummaries/${ALICE}/weeks/2026-W11`)
+        .set({ ownerUid: ALICE, handoffsVerified: 1 });
+    });
+    const db = requiresEmulator().authenticatedContext(ALICE).firestore();
+    const snap = await db.doc(`weeklySummaries/${ALICE}/weeks/2026-W11`).get();
+    expect(snap.exists).toBe(true);
+  });
+
+  it("denies one user reading another's summary", async () => {
+    await requiresEmulator().withSecurityRulesDisabled(async (ctx) => {
+      await ctx
+        .firestore()
+        .doc(`weeklySummaries/${ALICE}/weeks/2026-W11`)
+        .set({ ownerUid: ALICE, handoffsVerified: 1 });
+    });
+    const mallory = requiresEmulator().authenticatedContext(MALLORY).firestore();
+    await expect(mallory.doc(`weeklySummaries/${ALICE}/weeks/2026-W11`).get()).rejects.toThrow();
+  });
+
+  it("denies an anonymous read", async () => {
+    const anon = requiresEmulator().unauthenticatedContext().firestore();
+    await expect(anon.doc(`weeklySummaries/${ALICE}/weeks/2026-W11`).get()).rejects.toThrow();
+  });
+
+  it("denies a client WRITE — a summary is the product's statement, not the user's", async () => {
+    const db = requiresEmulator().authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`weeklySummaries/${ALICE}/weeks/2026-W11`).set({ handoffsVerified: 99 })
+    ).rejects.toThrow();
+  });
+});
+
+describe("4.2.5 — the denormalised verdict tally", () => {
+  it("accepts a well-shaped tally from the owner", async () => {
+    await seedHandoff();
+    const db = requiresEmulator().authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`handoffs/${HANDOFF}`).update({
+        verdictCounts: {
+          SUPPORTED: 2,
+          CONTRADICTED: 2,
+          UNSUPPORTED: 0,
+          STALE: 0,
+          UNKNOWN: 0,
+        },
+        overriddenCount: 1,
+        updatedAt: "2026-11-27T01:00:00.000Z",
+      })
+    ).resolves.toBeUndefined();
+  });
+
+  it("refuses a tally with an unknown verdict key", async () => {
+    await seedHandoff();
+    const db = requiresEmulator().authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`handoffs/${HANDOFF}`).update({
+        verdictCounts: {
+          SUPPORTED: 1,
+          CONTRADICTED: 0,
+          UNSUPPORTED: 0,
+          STALE: 0,
+          UNKNOWN: 0,
+          EXTRA: 5,
+        },
+        updatedAt: "2026-11-27T01:00:00.000Z",
+      })
+    ).rejects.toThrow();
+  });
+
+  it("refuses a tally that omits a verdict", async () => {
+    await seedHandoff();
+    const db = requiresEmulator().authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`handoffs/${HANDOFF}`).update({
+        verdictCounts: { SUPPORTED: 1, CONTRADICTED: 0 },
+        updatedAt: "2026-11-27T01:00:00.000Z",
+      })
+    ).rejects.toThrow();
+  });
+
+  it("refuses a negative override count", async () => {
+    await seedHandoff();
+    const db = requiresEmulator().authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`handoffs/${HANDOFF}`).update({
+        overriddenCount: -1,
+        updatedAt: "2026-11-27T01:00:00.000Z",
+      })
+    ).rejects.toThrow();
+  });
+
+  it("refuses a tally from a non-owner", async () => {
+    await seedHandoff();
+    const mallory = requiresEmulator().authenticatedContext(MALLORY).firestore();
+    await expect(
+      mallory.doc(`handoffs/${HANDOFF}`).update({
+        verdictCounts: { SUPPORTED: 4, CONTRADICTED: 0, UNSUPPORTED: 0, STALE: 0, UNKNOWN: 0 },
+        updatedAt: "2026-11-27T01:00:00.000Z",
+      })
+    ).rejects.toThrow();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 4.3.2 — GitHub App installations                                    */
+/* ------------------------------------------------------------------ */
+
+describe("4.3.2 — githubInstallations are server-written only", () => {
+  async function seedInstallation(testEnv: TestEnv) {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx
+        .firestore()
+        .doc(`githubInstallations/${ALICE}`)
+        .set({
+          installations: [
+            { installationId: 42, installedAt: "2026-11-28T00:00:00Z", repos: ["*"] },
+          ],
+        });
+    });
+  }
+
+  it("lets the owner read their installation, so settings can show it", async () => {
+    await seedInstallation(requiresEmulator());
+    const db = requiresEmulator().authenticatedContext(ALICE).firestore();
+    const snap = await db.doc(`githubInstallations/${ALICE}`).get();
+    expect(snap.exists).toBe(true);
+  });
+
+  it("denies one user reading another's installation", async () => {
+    await seedInstallation(requiresEmulator());
+    const mallory = requiresEmulator().authenticatedContext(MALLORY).firestore();
+    await expect(mallory.doc(`githubInstallations/${ALICE}`).get()).rejects.toThrow();
+  });
+
+  it("denies a client WRITE — the repo list is an authorization fact", async () => {
+    // A client that could write this could grant itself an installation id it
+    // guessed, and the callable would mint a token for it.
+    const db = requiresEmulator().authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`githubInstallations/${ALICE}`).set({ installations: [{ installationId: 99 }] })
+    ).rejects.toThrow();
+  });
+
+  it("denies a client UPDATE that appends a repo to an existing install", async () => {
+    await seedInstallation(requiresEmulator());
+    const db = requiresEmulator().authenticatedContext(ALICE).firestore();
+    await expect(
+      db
+        .doc(`githubInstallations/${ALICE}`)
+        .update({ installations: [{ installationId: 42, repos: ["*", "secret/private"] }] })
+    ).rejects.toThrow();
+  });
+
+  it("denies a client DELETE", async () => {
+    await seedInstallation(requiresEmulator());
+    const db = requiresEmulator().authenticatedContext(ALICE).firestore();
+    await expect(db.doc(`githubInstallations/${ALICE}`).delete()).rejects.toThrow();
+  });
+
+  it("denies an anonymous read", async () => {
+    const anon = requiresEmulator().unauthenticatedContext().firestore();
+    await expect(anon.doc(`githubInstallations/${ALICE}`).get()).rejects.toThrow();
   });
 });

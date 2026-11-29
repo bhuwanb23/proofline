@@ -127,6 +127,41 @@ export const ClaimSchema = z.object({
   /** The model's verdict before human correction, if corrected. */
   originalVerdict: VerdictSchema.nullable().default(null),
 
+  /*
+   * ── 4.4.1 FEEDBACK LOOP — the fields the override join needs ────────────
+   *
+   * 4.4.1 assumes the override record already carries the model's reasoning
+   * and the human's reason as separate fields. It does not, and the reason is
+   * worse than a missing field: the override path wrote the human's free-text
+   * reason into `verdictReasoning`, which is where the model's reasoning lived.
+   * Every override therefore DESTROYED the explanation of the verdict it was
+   * correcting, keeping only the bare `originalVerdict` label.
+   *
+   * These three fields are the forward fix. All are nullable so that documents
+   * written before 4.4 still parse — and so that "we have no original
+   * reasoning for this one" is representable rather than invented.
+   */
+  /** The model's own reasoning, preserved verbatim when a human overrides. */
+  originalReasoning: z.string().nullable().default(null),
+  /**
+   * The human's stated reason, as its own field.
+   *
+   * Kept separate from `verdictReasoning` so that field can keep meaning what
+   * it says ("why this verdict is the verdict") without erasing the model's
+   * account of the same question.
+   */
+  overrideReason: z.string().nullable().default(null),
+  /**
+   * Structured facts at override time: file counts, test counts, whatever the
+   * deterministic layer had established.
+   *
+   * Free-form rather than a fixed schema, because the shape differs by claim
+   * type and pinning it here would freeze the extractor's output format into
+   * the storage layer. 4.4.1 names filesChanged / testsPassed / testsFailed as
+   * the expected keys.
+   */
+  deterministicEvidence: z.record(z.string(), z.unknown()).nullable().default(null),
+
   /**
    * Absent until the user rates the verdict.
    *

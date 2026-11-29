@@ -1,0 +1,74 @@
+{
+  "name": "@proofline/vscode-extension",
+  "displayName": "Proofline",
+  "description": "Verify a developer handoff without leaving the editor.",
+  "version": "0.1.0",
+  "private": true,
+  "publisher": "proofline",
+  "type": "module",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "main": "./out/extension.js",
+  "categories": ["Other"],
+  "activationEvents": [],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "proofline",
+          "title": "Proofline",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "proofline": [
+        {
+          "id": "proofline.panel",
+          "name": "Verify",
+          "type": "webview"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "proofline.openPanel",
+        "title": "Proofline: Open panel"
+      },
+      {
+        "command": "proofline.verifyStaged",
+        "title": "Proofline: Verify staged changes"
+      },
+      {
+        "command": "proofline.signIn",
+        "title": "Proofline: Sign in"
+      }
+    ],
+    "configuration": {
+      "title": "Proofline",
+      "properties": {
+        "proofline.projectId": {
+          "type": "string",
+          "default": "",
+          "description": "Firebase project id. Leave blank to use the hosted backend."
+        },
+        "proofline.defaultDiffSource": {
+          "type": "string",
+          "enum": ["staged", "unstaged", "branch"],
+          "default": "staged",
+          "description": "Which diff the panel reads when it opens."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.9.3"
+  }
+}
