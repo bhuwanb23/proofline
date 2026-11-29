@@ -155,7 +155,7 @@ describe("evaluateGoldenSet", () => {
      * is a failure of the system, not an absence of data.
      */
     const perfect = new Map(set.pairs.map((p) => [p.id, p.correctVerdict]));
-    perfect.delete(set.pairs[0]?.id);
+    perfect.delete(set.pairs[0]!.id);
     const r = evaluateGoldenSet(set, perfect);
     expect(r.matches).toBe(49);
     expect(r.accuracy).toBeCloseTo(49 / 50);
@@ -171,7 +171,7 @@ describe("evaluateGoldenSet", () => {
 
   it("reports per-pair outcomes so a failure can be read, not just counted", () => {
     const perfect = new Map(set.pairs.map((p) => [p.id, p.correctVerdict]));
-    perfect.set(set.pairs[0]?.id, "UNKNOWN");
+    perfect.set(set.pairs[0]!.id, "UNKNOWN");
     const r = evaluateGoldenSet(set, perfect);
     const failed = r.outcomes.filter((o) => !o.match);
     expect(failed).toHaveLength(1);

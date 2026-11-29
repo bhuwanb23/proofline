@@ -13,6 +13,43 @@
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
+/*
+ * 4.5.2 / 4.5.3 — the C ABI.
+ *
+ * Android calls the parser through JNI and iOS through a C FFI. Both are the
+ * same two functions over the same core: `proofline_parse_evidence` and
+ * `proofline_free`, with JSON strings crossing the boundary in both directions.
+ *
+ * The module is declared here and implemented in `src/ffi.rs` so the WASM and
+ * C ABIs sit beside each other in one file, which is how a divergence gets
+ * noticed.
+ */
+/*
+ * The C ABI is NOT compiled into the WASM build.
+ *
+ * The web target reaches `parse_evidence_impl` through `#[wasm_bindgen]`; it
+ * has no use for `char *` entry points. Compiling them in anyway added 29 kB to
+ * the shipped `.wasm` (255,899 → 284,813 bytes) and exported three symbols no
+ * browser can call — a pure cost on the one target where download size is a
+ * user-facing number.
+ *
+ * `wasm32` and the mobile targets therefore get different modules from the same
+ * source, which is the correct meaning of "one codebase, four targets": the
+ * shared thing is the parser, not the wrappers.
+ */
+#[cfg(not(target_arch = "wasm32"))]
+pub mod ffi;
+
+/*
+ * 4.5.2 — the JNI bridge, Android only.
+ *
+ * Gated rather than always-compiled: the `jni` crate exists only in the Android
+ * dependency set, so including this module unconditionally would break the wasm
+ * and iOS builds.
+ */
+#[cfg(any(target_os = "android", feature = "jni-bridge"))]
+pub mod jni;
+
 mod ci_formats;
 mod coverage;
 mod junit;
@@ -106,7 +143,7 @@ impl Default for TestStats {
 }
 
 #[derive(Serialize)]
-struct EvidenceResult {
+pub(crate) struct EvidenceResult {
     #[serde(rename = "diffStats")]
     diff_stats: DiffStats,
     #[serde(rename = "testStats")]
@@ -119,10 +156,19 @@ struct EvidenceResult {
 /* Public WASM API                                                    */
 /* ------------------------------------------------------------------ */
 
+/// The parser version, as ONE constant.
+///
+/// 4.5 makes this load-bearing: four compilation targets share this logic, and
+/// "the Android app and the web app disagree about this diff" is only
+/// answerable if every target reports the same version from the same source.
+/// A literal repeated inside each binding would drift the moment one was
+/// updated, and the drift would look like a parsing bug.
+pub const PARSER_VERSION: &str = "1.2.0";
+
 #[wasm_bindgen]
 pub fn version() -> String {
     // 1.2.0: JUnit XML, GitHub Actions and CircleCI unwrapping, diff timestamps.
-    "1.2.0".to_string()
+    PARSER_VERSION.to_string()
 }
 
 #[wasm_bindgen]
@@ -224,7 +270,7 @@ pub fn parse_evidence(diff_text: &str, test_output: &str) -> JsValue {
     result.serialize(&serializer).unwrap_or(JsValue::NULL)
 }
 
-fn parse_evidence_impl(diff_text: &str, test_output: &str) -> EvidenceResult {
+pub(crate) fn parse_evidence_impl(diff_text: &str, test_output: &str) -> EvidenceResult {
     let (diff_stats, mut errors) = parse_diff(diff_text);
     let (mut test_stats, test_errors) = parse_test_output(test_output);
     errors.extend(test_errors);

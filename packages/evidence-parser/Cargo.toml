@@ -17,6 +17,19 @@ serde-wasm-bindgen = "0.6"
 js-sys = "0.3"
 serde_json = "1.0.154"
 
+# 4.5.2 — JNI bindings for the Android build.
+#
+# OPTIONAL rather than target-gated on its own, so the bridge can also be built
+# on the host (`--features jni-bridge`) and exercised from a real JVM. The
+# alternative leaves the JNI layer untested until an emulator boots, which is
+# the slowest possible feedback loop for the code most likely to be wrong.
+# NOT compiled for wasm32. An optional dependency is still resolved into the
+# feature graph, and `jni`'s transitive crates were adding ~19 kB to the shipped
+# .wasm even with the module cfg'd out — a real cost on the one target where
+# bundle size is a number users see.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+jni = { version = "0.21", optional = true }
+
 # Phase 2.6.1 — the WASM binding boundary.
 #
 # `cargo test` exercises the parsing logic natively and never crosses the
@@ -29,6 +42,10 @@ serde_json = "1.0.154"
 # `wasm-bindgen-test` runs these under headless Chrome via
 # `wasm-pack test --headless --chrome`. They are a dev-dependency so a native
 # `cargo test` build does not pull them in.
+[features]
+# Build the JNI bridge on a non-Android target so the JVM can load it.
+jni-bridge = ["dep:jni"]
+
 [dev-dependencies]
 wasm-bindgen-test = "0.3"
 

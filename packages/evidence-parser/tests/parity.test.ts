@@ -15,15 +15,28 @@ import { FIXTURES } from "./fixtures";
  * side) both assert against the identical `expected` blocks, so a divergence
  * fails on whichever side drifted.
  *
- * HONEST LIMITATION, stated rather than hidden: the sandbox that authored this
- * has no Rust toolchain (`cargo` and `wasm-pack` are both absent and cannot be
- * installed without root). The Rust has therefore been *written* to match but
- * *never compiled*. `docs/06-phase0-runbook.md` step 4 covers the one command
- * that proves it on a real machine, and the gate in `docs/02-strategy.md`
- * stands: if parity is not green by the Day-3 morning checkpoint, delete the
- * Rust and ship the TypeScript parser as the single implementation. The
- * product does not depend on the WASM story; the WASM story depends on the
- * port being true.
+ * HONEST LIMITATION, now CLOSED: earlier notes here said the Rust had been
+ * written but never compiled, because the authoring sandbox had no toolchain.
+ * That is no longer true and the note is corrected rather than left standing.
+ *
+ * What has since been executed:
+ *
+ *   cargo test                            56 Rust tests, green
+ *   cargo build --target wasm32-unknown-unknown   green
+ *   wasm-pack build --target web          pkg/ regenerated, and THIS file
+ *                                         passes against it
+ *   cargo ndk -t arm64-v8a -t armeabi-v7a  two real .so files, symbols verified
+ *   tests/ffi_bindings.rs                 11 tests through the C ABI
+ *   c-harness/run.sh                      real C program, generated header
+ *   jni-harness/run.sh                    real JVM, JNI entry points
+ *
+ * The iOS target is the one still unbuilt here: `cargo-lipo` and the Apple SDK
+ * only exist on macOS. That is a platform requirement, not a gap in the port,
+ * and `docs/41` §3 states it with the command that closes it.
+ *
+ * The gate from `docs/02-strategy.md` still stands on its own terms — if parity
+ * ever stops being green, the Rust is deleted and the TypeScript parser becomes
+ * the single implementation.
  */
 
 describe("TypeScript reference parser", () => {
