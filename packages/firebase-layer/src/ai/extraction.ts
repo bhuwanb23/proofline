@@ -1,3 +1,4 @@
+import { type EscalationThresholds, escalationThresholdForRun } from "@proofline/beta-metrics";
 import {
   type EscalationReason,
   type ExtractedClaim,
@@ -78,7 +79,15 @@ export interface ExtractionDeps {
   modelId: string;
   promptVersion: string;
   /** From Remote Config, 0..1. */
-  escalationThreshold: number;
+  /**
+   * 4.4.5 — per-claim-type thresholds, not one number.
+   *
+   * The escalation decision is per-RUN (`abstractionConfidence` describes the
+   * whole abstraction) but the thresholds are per claim TYPE, so the values
+   * are collapsed with `escalationThresholdForRun` at the point of use. A bare
+   * number is still accepted because that is what a pre-4.4 config carries.
+   */
+  escalationThreshold: number | EscalationThresholds;
 }
 
 let extractionModel: GenerativeModel | null = null;
@@ -489,7 +498,22 @@ export async function extractClaims(
   }
 
   const data = validated.data;
-  const lowConfidence = data.abstractionConfidence < deps.escalationThreshold;
+  /*
+   * 4.4.5 — resolve the threshold for THIS run.
+   *
+   * The run's claim types are read off the abstraction the model just produced,
+   * so the threshold reflects what is actually in the handoff rather than what
+   * the caller guessed before seeing it. A bare number is the legacy shape and
+   * collapses to itself, which keeps pre-4.4 callers working unchanged.
+   */
+  const runThreshold =
+    typeof deps.escalationThreshold === "number"
+      ? deps.escalationThreshold
+      : escalationThresholdForRun(
+          deps.escalationThreshold,
+          data.claims.map((c) => c.claimType)
+        );
+  const lowConfidence = data.abstractionConfidence < runThreshold;
 
   return {
     claims: data.claims,

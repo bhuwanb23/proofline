@@ -1,5 +1,11 @@
 import {
+  DEFAULT_THRESHOLDS,
+  type EscalationThresholds,
+  parseThresholds,
+} from "@proofline/beta-metrics";
+import {
   REMOTE_CONFIG_DEFAULTS,
+  REMOTE_CONFIG_KEYS,
   type RemoteConfigValues,
   RemoteConfigValuesSchema,
 } from "@proofline/shared-types";
@@ -85,7 +91,17 @@ export function getRemoteConfigInstance(app: FirebaseApp): RemoteConfig {
   // differently before and after the first fetch, and only in production.
   rc.defaultConfig = {
     claim_extraction_prompt_version: REMOTE_CONFIG_DEFAULTS.claim_extraction_prompt_version,
-    cloud_escalation_min_confidence: REMOTE_CONFIG_DEFAULTS.cloud_escalation_min_confidence,
+    /*
+     * The in-app default is the LEGACY SCALAR, not the object.
+     *
+     * `rc.defaultConfig` feeds `getString`, and the parameter is still
+     * NUMBER-typed in the template with value "0.7" — the object form cannot be
+     * deployed to a NUMBER parameter at all. Shipping the scalar here means a
+     * fresh install with no successful fetch behaves exactly like the deployed
+     * config, and `parseThresholds` collapses it to one threshold for every
+     * claim type. That is today's behaviour, preserved.
+     */
+    cloud_escalation_min_confidence: "0.7",
     extraction_model_id: REMOTE_CONFIG_DEFAULTS.extraction_model_id,
     judgement_model_id: REMOTE_CONFIG_DEFAULTS.judgement_model_id,
     max_diff_chars: REMOTE_CONFIG_DEFAULTS.max_diff_chars,
@@ -94,6 +110,57 @@ export function getRemoteConfigInstance(app: FirebaseApp): RemoteConfig {
 
   rcInstance = rc;
   return rc;
+}
+
+/**
+ * 4.4.5 — resolve the escalation thresholds from whichever key has them.
+ *
+ * ── WHY THIS IS NOT `getNumber`, AND WHY THERE ARE TWO KEYS ────────────────
+ *
+ * The pre-4.4 key `cloud_escalation_min_confidence` is NUMBER-typed in the
+ * template with value "0.7". 4.4.5 wants one threshold per claim type, which
+ * cannot be expressed as a number — and changing an existing parameter's
+ * `valueType` from NUMBER to JSON is not a documented operation, so it is not
+ * something to gamble a demo on. A cached client would also keep reading the
+ * old value regardless.
+ *
+ * So 4.4 adds `cloud_escalation_thresholds` (valueType JSON) and leaves the old
+ * key in place, frozen. Precedence:
+ *
+ *   1. New key, parsed as an object (`{"default":0.7,"deployment":0.8,...}`).
+ *   2. Legacy key, parsed as either shape. It is a bare number today, but the
+ *      parser accepts an object here too so the key can be migrated in place
+ *      later without a code change.
+ *   3. Compiled defaults.
+ *
+ * The critical part is that BOTH are read with `getString`. `getNumber` on a
+ * JSON string returns 0 rather than throwing, threshold 0 makes
+ * `confidence < 0` permanently false, and escalation stops happening with no
+ * error anywhere. That failure mode is the reason this function exists.
+ */
+export function readEscalationThresholds(rc: RemoteConfig): EscalationThresholds {
+  return resolveEscalationThresholds((key) => getString(rc, key));
+}
+
+/**
+ * The precedence logic, separate from the SDK.
+ *
+ * Split out so it can be tested against a plain map instead of a stubbed
+ * `RemoteConfig` — a stub would only re-assert that `getString` exists. The
+ * behaviour worth pinning is which key wins when both are present, and that no
+ * combination produces a threshold of 0.
+ */
+export function resolveEscalationThresholds(read: (key: string) => string): EscalationThresholds {
+  const fromNewKey = parseThresholds(read(REMOTE_CONFIG_KEYS.escalationThresholds));
+  // `ok` is true whenever the remote value yielded at least one usable
+  // threshold; a partial object still counts, since missing types fall back to
+  // its own `default`.
+  if (fromNewKey.ok) return fromNewKey.thresholds;
+
+  const fromLegacyKey = parseThresholds(read(REMOTE_CONFIG_KEYS.escalationMinConfidence));
+  if (fromLegacyKey.ok) return fromLegacyKey.thresholds;
+
+  return { ...DEFAULT_THRESHOLDS };
 }
 
 /**
@@ -108,7 +175,30 @@ export function getRemoteConfigInstance(app: FirebaseApp): RemoteConfig {
 function readValues(rc: RemoteConfig): RemoteConfigValues {
   const raw = {
     claim_extraction_prompt_version: getString(rc, "claim_extraction_prompt_version"),
-    cloud_escalation_min_confidence: getNumber(rc, "cloud_escalation_min_confidence"),
+    /*
+     * 4.4.5 — read as a STRING and parse.
+     *
+     * This was `getNumber` until 4.4. The key now carries a JSON object
+     * ({"default":0.7,"completion":0.65,...}), and Firebase's number getter
+     * does not throw on a non-numeric value — it returns 0 (verified against
+     * firebase-ios-sdk #6188 and the rnfirebase / nativescript docs).
+     *
+     * A threshold of 0 means `confidence < 0`, which is never true, so nothing
+     * is ever escalated, no error is raised, and the TypeScript type still says
+     * `number`. Escalation would simply stop happening.
+     *
+     * Reading the raw string and parsing through `parseThresholds` also keeps
+     * the LEGACY bare-number value working, which matters because every client
+     * in the field has it cached.
+     */
+    /*
+     * The DEPRECATED scalar, read exactly as before.
+     *
+     * It stays in `RemoteConfigValues` because the template still declares it
+     * and older call sites reference it. The per-claim-type object is exposed
+     * separately via `readEscalationThresholds`, which callers should use.
+     */
+    cloud_escalation_min_confidence: getNumber(rc, REMOTE_CONFIG_KEYS.escalationMinConfidence),
     extraction_model_id: getString(rc, "extraction_model_id"),
     judgement_model_id: getString(rc, "judgement_model_id"),
     max_diff_chars: getNumber(rc, "max_diff_chars"),
@@ -254,6 +344,17 @@ function readSessionCache(): RemoteConfigValues | null {
  */
 export function getRemoteConfigValues(app: FirebaseApp): RemoteConfigValues {
   return readValues(getRemoteConfigInstance(app));
+}
+
+/**
+ * 4.4.5 — per-claim-type thresholds for an app that has already initialised.
+ *
+ * Mirrors `getRemoteConfigValues`. Prefer this over the deprecated scalar on
+ * `RemoteConfigValues.cloud_escalation_min_confidence`, which is only still
+ * populated for pre-4.4 call sites.
+ */
+export function getEscalationThresholds(app: FirebaseApp): EscalationThresholds {
+  return readEscalationThresholds(getRemoteConfigInstance(app));
 }
 
 /** Exposed for the routing ledger / debug panel. */

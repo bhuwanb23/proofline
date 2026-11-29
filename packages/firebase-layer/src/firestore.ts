@@ -19,6 +19,7 @@ import {
   type Timestamp,
   collection,
   doc,
+  getDoc,
   getDocs,
   getFirestore,
   limit,
@@ -27,6 +28,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
   writeBatch,
@@ -160,6 +162,35 @@ export async function updateHandoffStatus(
   await updateDoc(doc(db, HANDOFF_COLLECTION, handoffId), {
     status,
     errorMessage,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+/**
+ * 4.2.4 / 4.2.5 — writes the denormalised verdict tally once classification ends.
+ *
+ * A separate write from `updateHandoffStatus` on purpose: status flips to
+ * `classified` even when every claim came back UNKNOWN, and the caller is the
+ * verification hook, which is the only thing that saw all the tallies. Doing
+ * both in one `updateDoc` would be one fewer round-trip; it would also mean the
+ * status write could not happen without the tally, and a partial classification
+ * that failed after three claims should still record that the run finished.
+ */
+export async function updateHandoffVerdictTally(
+  db: Firestore,
+  handoffId: string,
+  counts: Record<string, number>,
+  overriddenCount: number
+): Promise<void> {
+  await updateDoc(doc(db, HANDOFF_COLLECTION, handoffId), {
+    verdictCounts: {
+      SUPPORTED: counts.SUPPORTED ?? 0,
+      CONTRADICTED: counts.CONTRADICTED ?? 0,
+      UNSUPPORTED: counts.UNSUPPORTED ?? 0,
+      STALE: counts.STALE ?? 0,
+      UNKNOWN: counts.UNKNOWN ?? 0,
+    },
+    overriddenCount,
     updatedAt: new Date().toISOString(),
   });
 }
@@ -354,6 +385,22 @@ export async function updateClaimVerdict(
     /** Set only on a human override, to preserve the model's verdict. */
     originalVerdict?: Verdict | null;
     humanCorrected?: boolean;
+    /*
+     * ── 4.4.1 ──────────────────────────────────────────────────────────
+     *
+     * `originalReasoning` is what the model said before the human replaced it.
+     * Until 4.4 the override path overwrote `verdictReasoning` with the human's
+     * text, so the model's account of the same claim was lost — and with it the
+     * only evidence of WHY Stage 2 got it wrong.
+     *
+     * `overrideReason` and `deterministicEvidence` are the other two fields the
+     * monthly analysis joins on. `deterministicEvidence` is captured here, at
+     * override time, because that is the only moment the facts and the
+     * correction are known to describe the same run.
+     */
+    originalReasoning?: string | null;
+    overrideReason?: string | null;
+    deterministicEvidence?: Record<string, unknown> | null;
   }
 ): Promise<void> {
   await updateDoc(
@@ -365,6 +412,17 @@ export async function updateClaimVerdict(
       citedAtomIds: params.citedAtomIds,
       humanCorrected: params.humanCorrected ?? false,
       originalVerdict: params.originalVerdict ?? null,
+      /*
+       * Every 4.4.1 field is written on every call, including the nulls.
+       *
+       * `updateDoc` merges, so omitting these on a non-override write would
+       * leave a previous override's reason attached to a verdict the machine
+       * produced — the exact stale-data failure the monthly analysis would then
+       * count as a real override.
+       */
+      originalReasoning: params.originalReasoning ?? null,
+      overrideReason: params.overrideReason ?? null,
+      deterministicEvidence: params.deterministicEvidence ?? null,
       updatedAt: new Date().toISOString(),
     }
   );
@@ -521,6 +579,122 @@ export async function getHandoff(db: Firestore, handoffId: string): Promise<Hand
   return first ? parseHandoff(first.id, first.data()) : null;
 }
 
+/** 4.2.5 — how many handoffs one history page holds. The spec's number. */
+export const HISTORY_PAGE_SIZE = 20;
+
+/** 4.2.5's date filters. */
+export type HistoryWindow = "7d" | "30d" | "all";
+
+export interface HistoryPageOptions {
+  /** Only handoffs with at least one CONTRADICTED verdict. */
+  onlyWithContradictions?: boolean;
+  window?: HistoryWindow;
+  /** Cursor: the `createdAt` of the last row on the previous page. */
+  after?: string | null;
+  pageSize?: number;
+}
+
+export interface HistoryPage {
+  handoffs: HandoffDoc[];
+  /** The cursor to pass as `after` for the next page, or null at the end. */
+  nextCursor: string | null;
+}
+
+/**
+ * 4.2.5 — one page of handoffs, newest first, with the page's own cursor.
+ *
+ * ── WHY A CURSOR AND NOT `startAt(offset)` ────────────────────────────────
+ *
+ * Offset pagination re-reads and discards every document before the offset, so
+ * page 5 of a team with 200 handoffs costs 100 reads to return 20 — and, worse,
+ * a handoff created mid-scroll shifts every later page by one, so the user sees
+ * a row twice and never sees another. A cursor on `createdAt` is stable under
+ * insertion at the head, which is exactly where handoffs are inserted.
+ *
+ * ── WHY THE CONTRADICTION FILTER IS NOT A `where` CLAUSE ──────────────────
+ *
+ * It cannot be. `verdictCounts.CONTRADICTED > 0` is a nested-field inequality,
+ * and Firestore allows an inequality on at most one field, already spent on
+ * `createdAt` for the ordering. So the filter runs client-side over the page.
+ *
+ * That has a consequence worth stating rather than hiding: a filtered page can
+ * come back EMPTY while more matches exist further down, because the twenty
+ * documents read contained no contradictions. The caller must therefore keep
+ * the cursor advancing on an empty filtered page, and the UI has to phrase
+ * "no results on this page" differently from "no results at all". Returning the
+ * cursor unconditionally — rather than nulling it when the page is empty — is
+ * what makes that possible.
+ *
+ * ── KNOWN LIMIT ───────────────────────────────────────────────────────────
+ *
+ * Handoffs written before this field existed have no `verdictCounts`, so the
+ * contradiction filter treats them as "unknown" and excludes them rather than
+ * guessing. In a pre-launch app that set is empty; it is written down because a
+ * filter that silently drops rows is the kind of bug nobody reports.
+ */
+export async function listHandoffPage(
+  db: Firestore,
+  ownerUid: string,
+  opts: HistoryPageOptions = {}
+): Promise<HistoryPage> {
+  const pageSize = opts.pageSize ?? HISTORY_PAGE_SIZE;
+  const constraints = [
+    where("ownerUid", "==", ownerUid),
+    orderBy("createdAt", "desc"),
+  ] as Parameters<typeof query>[1][];
+
+  if (opts.after) {
+    /*
+     * The cursor is the ISO string the previous page's last row carried.
+     *
+     * Over-fetching by one is the standard trick for "is there a next page":
+     * ask for 21, return 20, and the presence of a 21st is the answer. Doing it
+     * this way costs one extra read per page and removes the alternative —
+     * a second count query, which costs a full aggregation AND can disagree with
+     * the rows when a write lands between them.
+     */
+    constraints.push(startAfter(opts.after));
+  }
+  constraints.push(limit(pageSize + 1));
+
+  const snap = await getDocs(query(collection(db, HANDOFF_COLLECTION), ...constraints));
+  const all = snap.docs.map((d) => parseHandoff(d.id, d.data()));
+  const hasMore = all.length > pageSize;
+  const page = hasMore ? all.slice(0, pageSize) : all;
+
+  const windowStart = windowStartFor(opts.window, new Date().toISOString());
+  let handoffs = windowStart === null ? page : page.filter((h) => h.createdAt >= windowStart);
+
+  if (opts.onlyWithContradictions) {
+    handoffs = handoffs.filter((h) => (h.verdictCounts?.CONTRADICTED ?? 0) > 0);
+  }
+
+  const last = page[page.length - 1];
+  return {
+    handoffs,
+    /*
+     * The cursor advances from the RAW page, not the filtered one. If it came
+     * from the filtered page, a page with no matches would return its own
+     * starting cursor and the next fetch would loop forever.
+     */
+    nextCursor: hasMore && last ? last.createdAt : null,
+  };
+}
+
+/**
+ * The ISO instant a window starts at, or null for "all".
+ *
+ * `now` is a parameter rather than a clock read, for the same reason every
+ * metric in beta-metrics takes its time as an argument: a window computed from
+ * `Date.now()` gives a different answer each time it is asked, and a filter that
+ * drifts is not testable.
+ */
+export function windowStartFor(window: HistoryWindow | undefined, now: string): string | null {
+  if (!window || window === "all") return null;
+  const days = window === "7d" ? 7 : 30;
+  return new Date(Date.parse(now) - days * 86_400_000).toISOString();
+}
+
 export async function listHandoffs(db: Firestore, ownerUid: string): Promise<HandoffDoc[]> {
   const q = query(
     collection(db, HANDOFF_COLLECTION),
@@ -530,6 +704,56 @@ export async function listHandoffs(db: Firestore, ownerUid: string): Promise<Han
   );
   const snap = await getDocs(q);
   return snap.docs.map((d) => parseHandoff(d.id, d.data()));
+}
+
+/* ------------------------------------------------------------------ */
+/* 4.2.4 — user preferences                                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * `userPreferences/{ownerUid}`.
+ *
+ * One document per user holding the notification toggles. Kept separate from
+ * any profile document because it is read by a scheduled job on every run for
+ * every team: a small document read on a hot path should not drag profile data
+ * with it.
+ *
+ * The DEFAULT is applied on read, not written on signup. A user who never opens
+ * settings must still be opted in (4.2.4 says default true), and materialising
+ * that default at signup would mean every existing account needs a backfill.
+ * Absent field = default = on.
+ */
+export interface UserPreferences {
+  weeklyEmailEnabled: boolean;
+}
+
+/** What the job and the settings screen agree the default is. */
+export const WEEKLY_EMAIL_DEFAULT = true;
+
+export async function getUserPreferences(
+  db: Firestore,
+  ownerUid: string
+): Promise<UserPreferences> {
+  const snap = await getDoc(doc(db, "userPreferences", ownerUid));
+  const data = snap.exists() ? snap.data() : undefined;
+  return {
+    weeklyEmailEnabled:
+      typeof data?.weeklyEmailEnabled === "boolean"
+        ? data.weeklyEmailEnabled
+        : WEEKLY_EMAIL_DEFAULT,
+  };
+}
+
+export async function setWeeklyEmailEnabled(
+  db: Firestore,
+  ownerUid: string,
+  enabled: boolean
+): Promise<void> {
+  await setDoc(
+    doc(db, "userPreferences", ownerUid),
+    { weeklyEmailEnabled: enabled, updatedAt: new Date().toISOString() },
+    { merge: true }
+  );
 }
 
 export async function getClaims(db: Firestore, handoffId: string): Promise<ClaimDoc[]> {
@@ -611,6 +835,8 @@ function parseHandoff(id: string, data: Record<string, unknown>): HandoffDoc {
     errorMessage: data.errorMessage ?? null,
     claimCount: data.claimCount ?? 0,
     classifiedCount: data.classifiedCount ?? 0,
+    verdictCounts: data.verdictCounts ?? undefined,
+    overriddenCount: data.overriddenCount ?? 0,
     routing: data.routing ?? { extraction: "in_cloud", judgement: "in_cloud", escalated: 0 },
     evidenceAtoms: Array.isArray(data.evidenceAtoms) ? data.evidenceAtoms : [],
     abstractionNotes: Array.isArray(data.abstractionNotes) ? data.abstractionNotes : [],

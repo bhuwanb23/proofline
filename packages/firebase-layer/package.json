@@ -13,6 +13,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@proofline/beta-metrics": "workspace:*",
     "@proofline/shared-types": "workspace:*",
     "firebase": "^13.4.0",
     "zod": "^4.6.7"
