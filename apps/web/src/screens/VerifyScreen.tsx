@@ -16,7 +16,7 @@ import {
 import type { ClaimDoc, HandoffDoc, Verdict } from "@proofline/shared-types";
 import { messageFor } from "@proofline/shared-types";
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ClaimCard } from "../components/claims/ClaimCard";
 import { EvidenceDrawer } from "../components/claims/EvidenceDrawer";
@@ -24,6 +24,7 @@ import { PrivacyIndicator, ProcessingStatus } from "../components/handoff/Proces
 import { AppShell } from "../components/layout/AppShell";
 import { ProcessingHint } from "../components/onboarding/ProcessingHint";
 import { TourCloser, TourOverlay } from "../components/onboarding/TourOverlay";
+import { pickContradictionNudge } from "../lib/claims/first-contradiction";
 import { coverageFromCounts } from "../lib/onboarding/sample";
 import { isTourBeat } from "../lib/onboarding/state";
 import { resolveTourQueue } from "../lib/onboarding/tour";
@@ -165,7 +166,65 @@ export function VerifyScreen() {
   }, [db, handoffId, setClaims, setStep]);
 
   const claims = remoteClaims && remoteClaims.length > 0 ? remoteClaims : store.claims;
+  /* 4.2.2 — has the evidence drawer been opened at all on this handoff? */
+  const [drawerEverOpened, setDrawerEverOpened] = useState(false);
+
   const selectedClaim = claims.find((c) => c.id === selectedClaimId) ?? null;
+
+  /*
+   * 4.2.2 — the first-contradiction affordance.
+   *
+   * `drawerEverOpened` is this screen's own memory: once the user has opened the
+   * drawer on this handoff, the nudge is spent. It is NOT the same as
+   * `drawerOpen`, which goes false every time they close it — using that would
+   * re-arm the nudge on close and pulse forever.
+   */
+  const nudge = useMemo(
+    () => pickContradictionNudge({ claims, dismissed: drawerEverOpened }),
+    [claims, drawerEverOpened]
+  );
+
+  /*
+   * 4.2.1 — `evidence_drawer_opened`, the aha candidate with the most ambiguous
+   * direction of causality.
+   *
+   * Emitted ONCE PER RUN, on the first open, deliberately. The aha analysis
+   * splits teams by "did this happen in the first seven days", so a second and
+   * third open on the same handoff adds nothing to the split and would let a
+   * single enthusiastic run look like a habit. The ref is per-mount, which is
+   * per-verification-screen, which is the right scope.
+   *
+   * Also emitted for a claim whose verdict is already shown — a user opening
+   * the drawer on a result they have already read is still doing the
+   * inspect-the-evidence behaviour this event is a proxy for.
+   */
+  const drawerEmitted = useRef(false);
+  useEffect(() => {
+    if (!drawerOpen || drawerEmitted.current) return;
+    if (!selectedClaim) return;
+    drawerEmitted.current = true;
+    setDrawerEverOpened(true);
+    try {
+      createAnalyticsLayer(offlineDemo ? null : app).emit({
+        name: "evidence_drawer_opened",
+        params: {
+          /*
+           * WHICH verdict the user went to inspect, and for what kind of claim.
+           *
+           * The spec's dashboard reads this as "engagement", but the pair is the
+           * interesting part: a drawer opened on a CONTRADICTED verdict is
+           * someone checking the tool's work, which is a different behaviour
+           * from a drawer opened on a SUPPORTED one. Recording only "opened"
+           * would collapse the two.
+           */
+          verdict: (selectedClaim.verdict ?? "UNKNOWN") as VerdictLabel,
+          claim_type: selectedClaim.claimType as ClaimTypeLabel,
+        },
+      });
+    } catch {
+      // Analytics never breaks a verification screen. Same rule as everywhere.
+    }
+  }, [drawerOpen, selectedClaim, app, offlineDemo]);
 
   const counts = selectVerdictCounts(claims);
   const allClassified = claims.length > 0 && claims.every((c) => c.verdict !== null);
@@ -226,22 +285,75 @@ export function VerifyScreen() {
      * untouched — an override is a disagreement about interpretation, not an
      * edit of the evidence. Firestore rules enforce the same boundary
      * server-side for anything that bypasses this function.
+     *
+     * ── 4.4.1: the model's reasoning is now PRESERVED, not replaced ──────
+     *
+     * This used to write the human's text into `verdictReasoning`, which is
+     * where the model's reasoning lived. Every override therefore destroyed the
+     * explanation of the verdict it was correcting, keeping only the bare
+     * `originalVerdict` label — so the monthly analysis could see that F2
+     * happened but never why.
+     *
+     * Now the three facts are separate:
+     *   verdictReasoning    the verdict that stands, and why
+     *   originalReasoning   what the model said, kept verbatim
+     *   overrideReason      what the human said, kept verbatim
+     *
+     * `deterministicEvidence` is captured HERE rather than read back later,
+     * because this is the only moment the facts and the correction are known to
+     * describe the same run.
      */
+    const trimmedReason = reason.trim();
     await updateClaimVerdict(db, {
       handoffId,
       claimId,
       verdict,
       reasoning:
-        reason.trim() ||
+        trimmedReason ||
         `Set by you, overriding ${claim.verdict?.toLowerCase() ?? "unclassified"}.`,
       verdictSource: "human_override",
       citedAtomIds: claim.citedAtomIds,
       originalVerdict: claim.originalVerdict ?? claim.verdict,
       humanCorrected: true,
+      // First override wins: a second correction corrects the human, not the
+      // model, so the model's reasoning must not be overwritten by the first
+      // human's.
+      originalReasoning: claim.originalReasoning ?? claim.verdictReasoning ?? null,
+      overrideReason: trimmedReason || null,
+      deterministicEvidence: claim.deterministicEvidence ?? null,
     });
 
     await updateHandoffStatus(db, handoffId, "reviewed").catch(() => undefined);
     store.mergeClaim({ ...claim, verdict, humanCorrected: true });
+
+    /*
+     * 3.6.2 — the accuracy metric's numerator, from the one place that knows an
+     * override happened.
+     *
+     * `verdict_overridden` was in the catalog since 3.3.3 with zero emit sites,
+     * so the override rate the whole beta gate turns on had no event behind it.
+     * The Firestore write was always there; the instrumentation was not.
+     *
+     * Emitted AFTER the write succeeds, not before. An override that failed to
+     * persist is not a disagreement the metrics should count — the drawer
+     * reports the failure and the badge stays put, and counting the intent
+     * would make the accuracy metric disagree with the claims table.
+     */
+    try {
+      createAnalyticsLayer(offlineDemo ? null : app).emit({
+        name: "verdict_overridden",
+        params: {
+          original_verdict: (claim.originalVerdict ?? claim.verdict ?? "UNKNOWN") as VerdictLabel,
+          new_verdict: verdict as VerdictLabel,
+          claim_type: claim.claimType as ClaimTypeLabel,
+          // Whether the user explained themselves, not what they said: the text
+          // is theirs and stays out of analytics.
+          had_reason: reason.trim().length > 0,
+        },
+      });
+    } catch {
+      // Analytics must never break an override.
+    }
   };
 
   return (
@@ -312,6 +424,7 @@ export function VerifyScreen() {
                     claim={claim}
                     index={index}
                     onOpenEvidence={() => openDrawer(claim.id)}
+                    nudge={nudge.show && nudge.claimId === claim.id}
                     onFeedback={(input) => submitFeedback(claim, input)}
                   />
                 ))}
@@ -454,6 +567,7 @@ export function VerifyScreen() {
                     claim={claim}
                     index={index}
                     onOpenEvidence={() => openDrawer(claim.id)}
+                    nudge={nudge.show && nudge.claimId === claim.id}
                     onFeedback={(input) => submitFeedback(claim, input)}
                   />
                 ))}

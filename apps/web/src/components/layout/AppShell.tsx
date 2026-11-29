@@ -59,6 +59,19 @@ export function AppShell({ children }: { children: ReactNode }) {
               or the evidence drawer, and it is present in demo mode too — a
               bug found in demo is still a bug.
             */}
+            {/*
+              4.2.5 — the history route's entry point.
+              In the header rather than the home screen, because "everything I
+              have verified" is a place you go back to, not a step in the flow.
+            */}
+            <button
+              type="button"
+              data-testid="btn-history"
+              onClick={() => navigate("/history")}
+              className="rounded-md px-2 py-1 text-slate-400 ring-1 ring-white/10 transition hover:bg-white/5 hover:text-slate-200"
+            >
+              History
+            </button>
             <button
               type="button"
               data-testid="btn-send-feedback"

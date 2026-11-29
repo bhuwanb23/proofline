@@ -6,7 +6,7 @@ import { AppShell } from "../components/layout/AppShell";
 import { WelcomeStep } from "../components/onboarding/WelcomeStep";
 import { useHandoffVerification } from "../hooks/useHandoffVerification";
 import { useShouldOnboard } from "../hooks/useOnboarding";
-import { ONBOARDING_SAMPLE } from "../lib/onboarding/sample";
+import { CURATED_SAMPLE } from "../lib/onboarding/curated-sample";
 import { useHandoffStore } from "../store/handoffStore";
 import { useOnboardingStore } from "../store/onboardingStore";
 
@@ -93,11 +93,19 @@ export function HomeScreen() {
                  * highlighting submit is the smallest honest step: they see
                  * exactly what is about to be verified.
                  */
+                /*
+                 * 4.2.3 replaced the Phase 1 fixture here with the curated
+                 * sample. The difference that matters: the Phase 1 fixture
+                 * yields NO supported verdict at all (nothing in a +4/-0 diff
+                 * can affirm a claim), so the tour's SUPPORTED step could never
+                 * fire. The curated sample is built so all four evidence
+                 * surfaces are exercised. See curated-sample.ts.
+                 */
                 setPreloaded({
-                  title: ONBOARDING_SAMPLE.title,
-                  rawHandoffText: ONBOARDING_SAMPLE.rawHandoffText,
-                  rawDiffText: ONBOARDING_SAMPLE.rawDiffText,
-                  rawTestOutput: ONBOARDING_SAMPLE.rawTestOutput,
+                  title: CURATED_SAMPLE.title,
+                  rawHandoffText: CURATED_SAMPLE.rawHandoffText,
+                  rawDiffText: CURATED_SAMPLE.rawDiffText,
+                  rawTestOutput: CURATED_SAMPLE.rawTestOutput,
                 });
               }
               useOnboardingStore.getState().next();

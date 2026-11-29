@@ -23,9 +23,15 @@ import {
   updateClaimVerdict,
   updateHandoffRouting,
   updateHandoffStatus,
+  updateHandoffVerdictTally,
 } from "@proofline/firebase-layer";
 
-import { getRemoteConfigValues, initRemoteConfig } from "@proofline/firebase-layer";
+import {
+  createAnalyticsLayer,
+  getEscalationThresholds,
+  getRemoteConfigValues,
+  initRemoteConfig,
+} from "@proofline/firebase-layer";
 import {
   type ClaimDoc,
   type HandoffInput,
@@ -180,6 +186,42 @@ export function useHandoffVerification() {
     const db = getDb(app);
 
     /*
+     * 3.6.3 — the activation funnel's middle step.
+     *
+     * `handoff_verification_started` has been in the catalog since 3.3.3 and had
+     * ZERO emit sites: the event existed, the funnel it describes did not, and
+     * the activation metric 3.6.3 gates on was therefore unmeasurable while
+     * looking implemented. Found by grepping for emit sites rather than
+     * trusting the catalog.
+     *
+     * Emitted AFTER validation, not at the top of the function. A run rejected
+     * for empty input is not a user starting a verification — it is a user who
+     * has not filled the form in yet. Counting it inflates the funnel's middle
+     * step and makes activation look worse than it is, blaming the product for
+     * a typo.
+     *
+     * `truncation_applied` is false here because truncation happens later; the
+     * field records the state at START, which is what a funnel step means.
+     * The completed event carries the post-truncation reality.
+     *
+     * Fire-and-forget, and wrapped: analytics must never fail a verification.
+     */
+    const analytics = createAnalyticsLayer(app);
+    try {
+      analytics.emit({
+        name: "handoff_verification_started",
+        params: {
+          input_length_chars: input.rawHandoffText.length,
+          diff_length_chars: input.rawDiffText.length,
+          test_output_length: input.rawTestOutput.length,
+          truncation_applied: false,
+        },
+      });
+    } catch {
+      // As above.
+    }
+
+    /*
      * T0 — the click. Captured before the first await, because everything the
      * budget says is measured FROM this instant: an idle tab left open for an
      * hour must not inflate time-to-first-badge.
@@ -249,11 +291,19 @@ export function useHandoffVerification() {
     store.beginStep("initializing_model", "Preparing on-device model");
 
     const remote = await loadConfig(app);
+    const remoteThresholds = getEscalationThresholds(app);
     const deps = {
       app,
       modelId: remote.extraction_model_id,
       promptVersion: remote.claim_extraction_prompt_version,
-      escalationThreshold: remote.cloud_escalation_min_confidence,
+      /*
+       * 4.4.5 — per claim type, not one number.
+       *
+       * The object goes in and `extraction.ts` collapses it against the claim
+       * types the abstraction actually produced. The scalar on `remote` is the
+       * deprecated key and is no longer read here.
+       */
+      escalationThreshold: remoteThresholds,
     };
 
     const device = await initializeExtractionDevice(deps, (progress) => {
@@ -320,6 +370,35 @@ export function useHandoffVerification() {
       "extracting",
       `${extraction.claims.length} claim(s) · ${extraction.inferenceSource === "on_device" ? "on-device" : "cloud"}`
     );
+
+    /*
+     * 3.6.3's funnel step between "started" and "completed", and the only
+     * evidence that extraction — not the form — is where people lose.
+     *
+     * `abstraction_confidence` is the extraction's own lowConfidence signal
+     * inverted, so a low-confidence run is visible in the funnel rather than
+     * only in a drawer the user may never open.
+     */
+    try {
+      analytics.emit({
+        name: "claims_extracted",
+        params: {
+          claim_count: extraction.claims.length,
+          inference_source: extraction.inferenceSource,
+          /*
+           * `elapsed(mark)` is milliseconds from T0, not from another mark —
+           * the delta is computed here explicitly. T2 is "model ready", T3 is
+           * "extraction called", so this is the wait a user actually feels.
+           */
+          extraction_duration_ms: Math.round(
+            (timing.elapsed("T3") ?? 0) - (timing.elapsed("T2") ?? 0)
+          ),
+          abstraction_confidence: extraction.lowConfidence ? 0.4 : 0.9,
+        },
+      });
+    } catch {
+      // Analytics must never break a verification.
+    }
 
     /* ---------------------------------------------------------- */
     /* 5. Deterministic parse — independent of the model          */
@@ -481,6 +560,12 @@ export function useHandoffVerification() {
      * see `markTimingFromStore` below.
      */
     let verdictsSeen = 0;
+    /*
+     * Verdict tallies for the completion event. Built from the classification
+     * callback rather than by reading claims back out of the store: the store
+     * is the render path, and a metric that reads it inherits its timing.
+     */
+    const tally = { SUPPORTED: 0, CONTRADICTED: 0, UNSUPPORTED: 0, STALE: 0, UNKNOWN: 0 };
 
     await classifyAllClaims(
       requests,
@@ -488,8 +573,55 @@ export function useHandoffVerification() {
       { app, modelId: remote.judgement_model_id },
       async (index, outcome) => {
         verdictsSeen += 1;
+        /*
+         * `outcome.verdict` is the whole `GuardedVerdict`; the verdict STRING is
+         * `outcome.verdict.verdict`. Nested, because the guard decorates the
+         * response rather than replacing it. Typos here type-check as
+         * `GuardedVerdict` and fail at the tally, which is how this was caught.
+         */
+        const v: keyof typeof tally = outcome.verdict.verdict;
+        tally[v] += 1;
         if (verdictsSeen === 1) timing.mark("T9");
         if (verdictsSeen === requests.length) timing.mark("T11");
+
+        /*
+         * 4.2.1 — `verdict_received`, one per claim, with the verdict itself.
+         *
+         * This is the event the aha analysis is built on: the strongest
+         * hypothesised predictor is "saw a CONTRADICTED verdict in the first
+         * seven days", and until now the verdict was never in the payload, so
+         * the analysis had no way to split on it.
+         *
+         * Emitted HERE rather than in the render path, for the same reason the
+         * tally is built here: it fires once per classified claim, with the
+         * guarded verdict after citation-stripping and the truncation rule have
+         * already downgraded it. A badge that renders as UNKNOWN after the guard
+         * must be recorded as UNKNOWN, not as the model's first opinion —
+         * otherwise the aha analysis would credit contradictions the user never
+         * actually saw.
+         */
+        try {
+          analytics.emit({
+            name: "verdict_received",
+            params: {
+              // `v` is the GUARDED verdict, already narrowed by the tally's key
+              // type — so this is the label the user is about to see, not the
+              // model's first opinion.
+              verdict: v,
+              claim_type: requests[index]?.claimType ?? "other",
+              /*
+               * The OUTCOME's source, not the verdict's: `GuardedVerdict` is the
+               * model's response plus guard decorations, and the response schema
+               * has no `source` field at all. Where inference actually ran is a
+               * property of the classification attempt.
+               */
+              inference_source_stage1: outcome.inferenceSource,
+              classification_duration_ms: Math.round(outcome.durationMs),
+            },
+          });
+        } catch {
+          // Analytics never fails a run.
+        }
 
         await persistVerdict(
           db,
@@ -521,6 +653,19 @@ export function useHandoffVerification() {
     await safeStatus(db, handoffId, "classified", null);
 
     /*
+     * 4.2.4 / 4.2.5 — persist the tally the weekly summary and the history chart
+     * read. Best-effort: a run whose claims all landed has succeeded, and
+     * failing it now over a denormalised counter would be the tail wagging the
+     * dog. The history page treats a missing tally as "not classified", which is
+     * exactly what it is.
+     */
+    try {
+      await updateHandoffVerdictTally(db, handoffId, tally, 0);
+    } catch {
+      // See above.
+    }
+
+    /*
      * The report is emitted here, after the last await, so total time is real.
      * A run that threw earlier never reaches this line and therefore never
      * reports — deliberate: a failed run's timings describe an aborted path and
@@ -530,6 +675,31 @@ export function useHandoffVerification() {
     const report = timing.report();
     logTimingReport(report);
     emitTiming(report, createAnalyticsTimingSink(app));
+
+    /*
+     * 3.6.3's last funnel step, and the one activation is computed from.
+     *
+     * Same zero-emit-site problem as `handoff_verification_started`. Placed
+     * after `setStep("complete")` and the status write, so it fires only for a
+     * run that actually finished — a failed run must not count as activation,
+     * which is the whole distinction the metric rests on.
+     */
+    try {
+      analytics.emit({
+        name: "verification_completed",
+        params: {
+          total_claims: requests.length,
+          supported_count: tally.SUPPORTED,
+          contradicted_count: tally.CONTRADICTED,
+          unsupported_count: tally.UNSUPPORTED,
+          stale_count: tally.STALE,
+          unknown_count: tally.UNKNOWN,
+          total_duration_ms: Math.round(Date.now() - startedAt),
+        },
+      });
+    } catch {
+      // As above.
+    }
 
     return { handoffId };
   }
@@ -600,6 +770,9 @@ async function persistVerdict(
     verdictReasoning: outcome.verdict.reasoning,
     humanCorrected: false,
     originalVerdict: null,
+    originalReasoning: null,
+    overrideReason: null,
+    deterministicEvidence: null,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };

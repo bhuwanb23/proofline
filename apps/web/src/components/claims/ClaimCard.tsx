@@ -19,10 +19,19 @@ export function ClaimCard({
   index,
   onOpenEvidence,
   onFeedback,
+  nudge = false,
 }: {
   claim: ClaimDoc;
   index: number;
   onOpenEvidence: () => void;
+  /**
+   * 4.2.2 — this is the ONE claim the first-contradiction affordance points at.
+   *
+   * Decided by `pickContradictionNudge` in the screen, not computed here: it
+   * depends on every claim in the handoff, and a card that decided it from its
+   * own props would put the nudge on every contradiction.
+   */
+  nudge?: boolean;
   onFeedback: (input: {
     sentiment: "positive" | "negative";
     reason: NegativeReason | null;
@@ -125,7 +134,24 @@ export function ClaimCard({
                         ? "verdict-any"
                         : undefined
                   }
+                  className={nudge ? "relative inline-flex" : undefined}
                 >
+                  {nudge ? (
+                    /*
+                     * The pulsing ring: 4.2.2's "make them look at the first
+                     * contradiction", without the modal that fire.
+                     *
+                     * `absolute inset-0` + `animate-ping` on a bounded span
+                     * rather than on the badge itself, so the badge's own colour
+                     * transition is untouched. `pointer-events-none` because
+                     * this is decoration over a click target.
+                     */
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -inset-1 animate-ping rounded-md ring-2 ring-red-400/40"
+                      style={{ animationDuration: "2.4s" }}
+                    />
+                  ) : null}
                   <VerdictBadge verdict={claim.verdict} corrected={claim.humanCorrected} />
                 </span>
               ) : (

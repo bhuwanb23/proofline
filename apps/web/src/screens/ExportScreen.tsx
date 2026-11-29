@@ -1,5 +1,6 @@
 import {
   callGenerateExport,
+  createAnalyticsLayer,
   getDb,
   getFirebaseApp,
   offlineCapabilities,
@@ -11,6 +12,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AppShell } from "../components/layout/AppShell";
 import { buildReportMarkdown, claimsToReportClaims } from "../lib/export";
+import { useAuthStore } from "../store/authStore";
 import { useConnectivityStore } from "../store/connectivityStore";
 import { selectVerdictCounts, useHandoffStore } from "../store/handoffStore";
 
@@ -115,7 +117,38 @@ export function ExportScreen() {
     setTimeout(() => setCopied(false), 2_000);
   };
 
+  /*
+   * 4.2.1 — `handoff_exported`, the last of the five aha candidates to get an
+   * emit site.
+   *
+   * Fired from the DOWNLOAD, not from `handleCopy`. Both are exports in the
+   * user's mind, but the aha analysis is asking whether the team got value out
+   * of a run, and a copied Markdown string is indistinguishable from a glance.
+   * A file on disk is the version of the behaviour worth predicting retention
+   * from. If that judgement is wrong, the fix is a second event, not a changed
+   * one — changing this one would rewrite history the analysis has already used.
+   *
+   * `overridden_count` is computed from the claims as they stand NOW, so an
+   * export after two human corrections records two, which is the number 4.2.4's
+   * weekly summary will also count.
+   */
+  const emitExported = () => {
+    try {
+      createAnalyticsLayer(useAuthStore.getState().offlineDemo ? null : app).emit({
+        name: "handoff_exported",
+        params: {
+          claim_count: claims.length,
+          contradicted_count: counts.CONTRADICTED,
+          overridden_count: claims.filter((c) => c.humanCorrected).length,
+        },
+      });
+    } catch {
+      // An export that succeeded must not fail because analytics did.
+    }
+  };
+
   const handleDownload = () => {
+    emitExported();
     // No server round-trip: the Markdown is already in memory.
     const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
