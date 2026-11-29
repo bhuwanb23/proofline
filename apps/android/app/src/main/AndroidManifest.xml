@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  4.5.2 — the Android manifest.
+
+  No INTERNET permission is declared explicitly: Firebase's manifest merge adds
+  it, because every Firebase library requires it. That is worth stating rather
+  than leaving implicit, because Proofline's privacy story is "your code does
+  not leave the device unless the on-device model is unavailable" — and the
+  permission alone does not contradict that, but it does mean the guarantee is
+  enforced by what the app SENDS, not by what it is allowed to send.
+
+  No location, camera, contacts, or storage permissions. 4.5.5 excludes
+  camera-based handoff input, and nothing else needs them.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:name=".ProoflineApp"
+        android:allowBackup="false"
+        android:label="Proofline"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Proofline">
+
+        <!--
+          The MainActivity is exported because it is the launcher. Nothing else
+          in this app has an exported component: no services, no receivers, no
+          deep links. 4.5.5 excludes push notifications, so there is no FCM
+          service to declare.
+        -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

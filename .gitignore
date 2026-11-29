@@ -85,3 +85,23 @@ playwright-report
 beta/*.json
 beta/*.synthetic.md
 !beta/schema/*.json
+
+# 4.5.2 / 4.5.3 — mobile build outputs.
+#
+# `mobile-out/` holds the .so and .a files produced by build-mobile.sh. Not
+# committed: they are rebuildable from source in seconds and a 445 kB binary per
+# ABI per platform is a repository that grows every time the parser is touched.
+#
+# The app consumes them through `jniLibs/` (Android) and an Xcode file reference
+# (iOS), both of which are populated by running the script. See docs/41 §6.
+packages/evidence-parser/mobile-out/
+
+# Android build outputs
+apps/android/.gradle/
+apps/android/build/
+apps/android/app/build/
+apps/android/local.properties
+apps/ios/build/
+apps/ios/DerivedData/
+apps/ios/*.xcworkspace/xcuserdata/
+apps/ios/*.xcodeproj/xcuserdata/
