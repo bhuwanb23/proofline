@@ -2,7 +2,7 @@
   "name": "@proofline/functions",
   "version": "1.0.0",
   "private": true,
-  "description": "Proofline Cloud Functions v2 — server-side validation and authoritative export.",
+  "description": "Proofline Cloud Functions v2 \u2014 server-side validation and authoritative export.",
   "type": "module",
   "main": "lib/index.js",
   "engines": {
@@ -15,6 +15,7 @@
     "deploy": "firebase deploy --only functions"
   },
   "dependencies": {
+    "@proofline/beta-metrics": "workspace:^",
     "firebase-admin": "^13.0.0",
     "firebase-functions": "^6.1.0"
   },

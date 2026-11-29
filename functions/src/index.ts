@@ -397,3 +397,12 @@ export async function handleFeedbackCreated(
   logger.info("feedback posted to Discord", { feedbackId, type: record.type });
   return { posted: true };
 }
+
+/* 4.2.4 — the Monday digest. See weekly-summary.ts for the deployment notes. */
+export { generateWeeklySummary } from "./weekly-summary.js";
+
+/* 4.3.2 — the GitHub App fetch. See github-app.ts. */
+export { fetchPRData, saveGitHubInstallation, signAppJwt } from "./github-app.js";
+
+/* 4.4.3 step 1 — the monthly override export. See export-overrides.ts. */
+export { exportOverrides } from "./export-overrides.js";

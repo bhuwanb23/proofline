@@ -188,6 +188,21 @@ service cloud.firestore {
              'errorMessage',
              'claimCount',
              'classifiedCount',
+             /*
+              * 4.2.4 / 4.2.5 — the denormalised tally.
+              *
+              * Written once by the verification hook when classification
+              * finishes. It is NOT evidence: it is a count of verdicts that are
+              * themselves stored in the claims subcollection and individually
+              * immutable once set. An owner who falsifies their own tally is
+              * lying to a chart they are the only reader of — the same
+              * reasoning already applied to `claimCount`.
+              *
+              * What it must NOT do is change a verdict. It cannot: the claims
+              * rule is a separate document and is unaffected.
+              */
+             'verdictCounts',
+             'overriddenCount',
              'routing',
              'inputMeta',
              'abstractionNotes',
@@ -196,6 +211,30 @@ service cloud.firestore {
              'evidenceAtoms',
              'updatedAt'
            ])
+        && (
+             /*
+              * The tally's SHAPE is constrained even though its values are not.
+              *
+              * Without this, the field is a free-form map a client could fill
+              * with arbitrary keys, turning a handoff document into a storage
+              * bucket. Five fixed keys, all non-negative integers — a shape
+              * check, not a truth check.
+              */
+             !changedKeys().hasAny(['verdictCounts'])
+             || (
+                  request.resource.data.verdictCounts.keys().hasOnly([
+                    'SUPPORTED', 'CONTRADICTED', 'UNSUPPORTED', 'STALE', 'UNKNOWN'
+                  ])
+                  && request.resource.data.verdictCounts.keys().hasAll([
+                    'SUPPORTED', 'CONTRADICTED', 'UNSUPPORTED', 'STALE', 'UNKNOWN'
+                  ])
+                )
+           )
+        && (
+             !changedKeys().hasAny(['overriddenCount'])
+             || (request.resource.data.overriddenCount is int
+                 && request.resource.data.overriddenCount >= 0)
+           )
         && (
              // Atoms are sealed once anything has been classified.
              !changedKeys().hasAny(['evidenceAtoms'])
@@ -257,7 +296,13 @@ service cloud.firestore {
                    'humanCorrected',
                    'originalVerdict',
                    'citedAtomIds',
-                   'updatedAt'
+                   'updatedAt',
+                   // ── 4.4.1 feedback loop ──────────────────────────────
+                   // Without these three the monthly analysis has no record
+                   // of WHAT the model said, only what verdict it gave.
+                   'originalReasoning',
+                   'overrideReason',
+                   'deterministicEvidence'
                  ])
                  && request.resource.data.verdict in [
                       'SUPPORTED', 'CONTRADICTED', 'STALE', 'UNSUPPORTED', 'UNKNOWN'
@@ -276,6 +321,43 @@ service cloud.firestore {
                         request.resource.data.verdictSource == 'human_override'
                         && request.resource.data.humanCorrected == true
                         && request.resource.data.originalVerdict != null
+                        && (
+                             // 4.4.1 — bounded, scalar-valued evidence only.
+                             // An unbounded map on a client-writable path is a
+                             // place to hide a document-sized payload, or a
+                             // nested object the analysis would choke on.
+                             !('deterministicEvidence' in request.resource.data)
+                             || request.resource.data.deterministicEvidence == null
+                             || (
+                                  request.resource.data.deterministicEvidence.size() <= 20
+                                  && request.resource.data.deterministicEvidence.keys().hasOnly([
+                                       'filesChanged', 'files', 'testsPassed',
+                                       'testsFailed', 'testsSkipped', 'testCommand',
+                                       'typecheckErrors', 'additions', 'deletions',
+                                       'commit', 'deploymentEnvironment',
+                                       'deploymentStatus', 'workflowConclusion',
+                                       'approvals', 'changeRequests', 'reviewState',
+                                       'coverageStatements', 'evidenceAgeDays',
+                                       'evidenceAgeCommits', 'note'
+                                     ])
+                                )
+                           )
+                        && (
+                             !('overrideReason' in request.resource.data)
+                             || request.resource.data.overrideReason == null
+                             || (
+                                  request.resource.data.overrideReason is string
+                                  && request.resource.data.overrideReason.size() <= 2000
+                                )
+                           )
+                        && (
+                             !('originalReasoning' in request.resource.data)
+                             || request.resource.data.originalReasoning == null
+                             || (
+                                  request.resource.data.originalReasoning is string
+                                  && request.resource.data.originalReasoning.size() <= 4000
+                                )
+                           )
                       )
                     )
                )
@@ -543,6 +625,100 @@ service cloud.firestore {
            ]);
 
       allow update, delete: if false;
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* 4.3.2 — GitHub App installations                                 */
+    /* ---------------------------------------------------------------- */
+
+    /*
+     * `githubInstallations/{ownerUid}`, written ONLY by the
+     * `saveGitHubInstallation` callable (admin SDK, bypasses these rules).
+     *
+     * Client writes are denied outright. The document's whole content —
+     * `installationId` and a `repos` array — is an authorization fact: it says
+     * which private repositories this user's fetches are allowed to touch. A
+     * client that could write it could grant itself access to any installation
+     * id it guessed, and the callable would then happily mint a token for it.
+     * Denying the write closes the *easier* half of that hole; the harder half
+     * (the callable trusting a client-supplied id) is documented as open in
+     * docs/38 §1 and needs account linking to close.
+     *
+     * Read IS allowed to the owner: the settings screen has to show "connected
+     * as <org>" and which repos are covered, and there is nothing in the
+     * document the owner does not already know.
+     */
+    match /githubInstallations/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+
+      /*
+       * Shape-checked rather than blanket-denied, so that a future decision to
+       * let the client manage this cannot be made by accident: the only shape
+       * that could ever be accepted is the one the callable writes.
+       */
+      allow create, update: if false;
+      allow delete: if false;
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* 4.2.4 — user preferences                                         */
+    /* ---------------------------------------------------------------- */
+
+    /*
+     * `userPreferences/{ownerUid}` — the notification toggles.
+     *
+     * The scheduled weekly job reads this as the ADMIN SDK, which bypasses
+     * rules entirely, so these rules govern only the settings toggle in the
+     * client. The shape is one boolean with a default: absent means "on", which
+     * is what the job and the toggle both read.
+     *
+     * `email` is writable here because the toggle screen is where a user would
+     * set it, and it is validated for shape only — the job treats an absent
+     * address as "generate the document, send nothing", so a malformed address
+     * costs a notification, never a summary.
+     */
+    match /userPreferences/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+
+      allow create, update: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly([
+             'weeklyEmailEnabled', 'email', 'updatedAt'
+           ])
+        && request.resource.data.weeklyEmailEnabled is bool
+        && (
+             !('email' in request.resource.data)
+             || request.resource.data.email == null
+             || (request.resource.data.email is string
+                 && request.resource.data.email.size() <= 254
+                 && request.resource.data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$'))
+           );
+
+      // No client delete: removing the document would reset a deliberate
+      // opt-OUT to the default (on), silently re-subscribing someone who had
+      // turned it off.
+      allow delete: if false;
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* 4.2.4 — weekly summaries                                         */
+    /* ---------------------------------------------------------------- */
+
+    /*
+     * `weeklySummaries/{ownerUid}/weeks/{isoWeek}` — written ONLY by the
+     * scheduled function (admin SDK, bypasses these rules).
+     *
+     * Client writes are denied outright rather than shape-checked. A summary is
+     * a statement about what the product observed; a client that could write
+     * one could fabricate a week's results, and the history screen would show
+     * it beside real weeks with nothing distinguishing them.
+     *
+     * Read is owner-only. Note the path parameter is `uid`, not `ownerUid`, so a
+     * test that mistypes it fails open — hence the explicit equality.
+     */
+    match /weeklySummaries/{uid}/weeks/{isoWeek} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow write: if false;
     }
 
     /*
