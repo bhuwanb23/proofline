@@ -1,0 +1,810 @@
+{
+  "version": "v1.0",
+  "createdAt": "2026-11-27",
+  "description": "4.4.4 golden set \u2014 50 human-verified claim+evidence pairs. The acceptance gate for any prompt revision: a revision that drops accuracy below the previous version is blocked, regardless of its score on the override dataset.",
+  "composition": {
+    "SUPPORTED": 15,
+    "CONTRADICTED": 15,
+    "STALE": 5,
+    "UNSUPPORTED": 10,
+    "UNKNOWN": 5
+  },
+  "provenance": "Authored for this repository from the shapes the extractor and juror actually see (Stages 1\u20132 of the verification pipeline). NOT harvested from real user handoffs \u2014 that data does not exist yet. Every entry was written to be unambiguous: an entry where two reasonable humans could disagree does not belong here, because a regression gate is only as trustworthy as the labels it compares against.",
+  "pairs": [
+    {
+      "id": "gs-001",
+      "claimText": "Added a retry with exponential backoff to the upload client.",
+      "claimType": "completion",
+      "evidenceSummary": "src/upload/client.ts adds a retry wrapper: 3 attempts, delays 250ms/500ms/1000ms, retries on 5xx and network errors.",
+      "deterministicEvidence": {
+        "filesChanged": 1,
+        "files": ["src/upload/client.ts"],
+        "testsPassed": 42,
+        "testsFailed": 0,
+        "additions": 38,
+        "deletions": 4
+      },
+      "correctVerdict": "SUPPORTED",
+      "correctReasoning": "The diff adds exactly the described retry with backoff, and the delays double as described.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-002",
+      "claimText": "All 42 unit tests pass.",
+      "claimType": "test_result",
+      "evidenceSummary": "Test run completed: 42 passed, 0 failed, 0 skipped.",
+      "deterministicEvidence": {
+        "testsPassed": 42,
+        "testsFailed": 0,
+        "testsSkipped": 0,
+        "testCommand": "pnpm vitest run"
+      },
+      "correctVerdict": "SUPPORTED",
+      "correctReasoning": "The deterministic test count matches the claim exactly.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-003",
+      "claimText": "Moved the date helpers into src/lib/time.ts and updated the three importers.",
+      "claimType": "completion",
+      "evidenceSummary": "src/lib/time.ts created (was src/utils/dates.ts); importers updated in calendar.tsx, reminder.ts, and report.ts. Old file deleted.",
+      "deterministicEvidence": {
+        "filesChanged": 5,
+        "files": [
+          "src/lib/time.ts",
+          "src/components/calendar.tsx",
+          "src/lib/reminder.ts",
+          "src/lib/report.ts",
+          "src/utils/dates.ts"
+        ],
+        "testsPassed": 88,
+        "testsFailed": 0,
+        "additions": 12,
+        "deletions": 9
+      },
+      "correctVerdict": "SUPPORTED",
+      "correctReasoning": "The new path exists, the old one is deleted, and the three named importers are in the file list.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-004",
+      "claimText": "Added a unique index on users.email to stop duplicate signups.",
+      "claimType": "completion",
+      "evidenceSummary": "migrations/0142_users_email_unique.sql creates a unique index on users(email) after deleting 2 duplicate rows.",
+      "deterministicEvidence": {
+        "filesChanged": 1,
+        "files": ["migrations/0142_users_email_unique.sql"],
+        "testsPassed": 31,
+        "testsFailed": 0
+      },
+      "correctVerdict": "SUPPORTED",
+      "correctReasoning": "The migration creates the unique index the claim describes.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-005",
+      "claimText": "Deployed the API to staging.",
+      "claimType": "deployment",
+      "evidenceSummary": "Deploy workflow run #4471 completed for environment=staging, commit a91f2c4, health check passed.",
+      "deterministicEvidence": {
+        "deploymentEnvironment": "staging",
+        "deploymentStatus": "succeeded",
+        "commit": "a91f2c4"
+      },
+      "correctVerdict": "SUPPORTED",
+      "correctReasoning": "A staging deployment is recorded as succeeded for this commit.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-006",
+      "claimText": "Bumped React from 18.2 to 18.3 and removed the now-unneeded unstable alias.",
+      "claimType": "completion",
+      "evidenceSummary": "package.json react 18.2.0 -> 18.3.0; src/app.tsx drops the useStableEffect import in favour of useEffect.",
+      "deterministicEvidence": {
+        "filesChanged": 3,
+        "files": ["package.json", "pnpm-lock.yaml", "src/app.tsx"],
+        "testsPassed": 120,
+        "testsFailed": 0
+      },
+      "correctVerdict": "SUPPORTED",
+      "correctReasoning": "The version bump and the alias removal are both present.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-007",
+      "claimText": "Fixed the off-by-one in pagination so the last page is reachable.",
+      "claimType": "completion",
+      "evidenceSummary": "src/lib/pagination.ts: totalPages changed from Math.floor(n/size) to Math.ceil(n/size), and page > totalPages is now clamped. New test covers 41 items at size 20.",
+      "deterministicEvidence": {
+        "filesChanged": 2,
+        "files": ["src/lib/pagination.ts", "src/lib/pagination.test.ts"],
+        "testsPassed": null,
+        "testsFailed": null
+      },
+      "correctVerdict": "SUPPORTED",
+      "correctReasoning": "The ceil change is the fix for the described bug, and its test is included.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-008",
+      "claimText": "Added a fallback to the cached profile when the network call fails.",
+      "claimType": "completion",
+      "evidenceSummary": "src/profile/load.ts wraps fetchProfile in try/catch; on failure it reads from the persisted cache and marks the result stale.",
+      "deterministicEvidence": {
+        "filesChanged": 1,
+        "files": ["src/profile/load.ts"],
+        "testsPassed": 57,
+        "testsFailed": 0
+      },
+      "correctVerdict": "SUPPORTED",
+      "correctReasoning": "The try/catch and cached read implement exactly the described fallback.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-009",
+      "claimText": "Requested review from the platform team.",
+      "claimType": "review_status",
+      "evidenceSummary": "PR #812 review request set to @acme/platform-reviewers; state pending.",
+      "deterministicEvidence": {
+        "reviewRequestedFrom": "acme/platform-reviewers",
+        "reviewState": "pending"
+      },
+      "correctVerdict": "SUPPORTED",
+      "correctReasoning": "A review request to the named team exists.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-010",
+      "claimText": "Updated the README to document the new RETRY_MAX environment variable.",
+      "claimType": "completion",
+      "evidenceSummary": "README.md adds a RETRY_MAX row to the environment table; .env.example adds RETRY_MAX=3.",
+      "deterministicEvidence": {
+        "filesChanged": 2,
+        "files": ["README.md", ".env.example"],
+        "testsPassed": null,
+        "testsFailed": null
+      },
+      "correctVerdict": "SUPPORTED",
+      "correctReasoning": "The README change is present and documents the variable named in the claim.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-011",
+      "claimText": "Removed the unused lodash dependency.",
+      "claimType": "completion",
+      "evidenceSummary": "package.json no longer lists lodash; the one usage in src/format.ts was replaced with a local implementation.",
+      "deterministicEvidence": {
+        "filesChanged": 3,
+        "files": ["package.json", "pnpm-lock.yaml", "src/format.ts"],
+        "testsPassed": 96,
+        "testsFailed": 0
+      },
+      "correctVerdict": "SUPPORTED",
+      "correctReasoning": "The dependency is gone and its only consumer was handled.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-012",
+      "claimText": "Added an aria-label to the icon-only close button.",
+      "claimType": "completion",
+      "evidenceSummary": "src/components/Sheet.tsx: close button gains aria-label=\"Close sheet\"; an axe test asserts no violations.",
+      "deterministicEvidence": {
+        "filesChanged": 2,
+        "files": ["src/components/Sheet.tsx", "src/components/Sheet.test.tsx"],
+        "testsPassed": 0,
+        "testsFailed": 0,
+        "testsSkipped": 0
+      },
+      "correctVerdict": "SUPPORTED",
+      "correctReasoning": "The attribute is added and an accessibility test covers it.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-013",
+      "claimText": "CI is green on this branch.",
+      "claimType": "test_result",
+      "evidenceSummary": "Workflow 'ci' run #991: build passed, unit passed (214), e2e passed (18), all jobs succeeded.",
+      "deterministicEvidence": {
+        "workflowConclusion": "success",
+        "testsPassed": 232,
+        "testsFailed": 0
+      },
+      "correctVerdict": "SUPPORTED",
+      "correctReasoning": "Every job in the recorded run concluded successfully.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-014",
+      "claimText": "Merged main into the feature branch and resolved the conflict in config.ts.",
+      "claimType": "completion",
+      "evidenceSummary": "Merge commit 3f8a1de has two parents; conflict markers resolved in src/config.ts; merge verified by build.",
+      "deterministicEvidence": {
+        "mergeCommit": "3f8a1de",
+        "parents": 2,
+        "conflictedFiles": ["src/config.ts"]
+      },
+      "correctVerdict": "SUPPORTED",
+      "correctReasoning": "A two-parent merge exists that touched the named file.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-015",
+      "claimText": "Made the CSV export stream instead of buffering the whole file.",
+      "claimType": "completion",
+      "evidenceSummary": "src/export/csv.ts replaces the in-memory join with a Transform stream piped to the response; peak heap verified in a load test.",
+      "deterministicEvidence": {
+        "filesChanged": 1,
+        "files": ["src/export/csv.ts"],
+        "testsPassed": 44,
+        "testsFailed": 0
+      },
+      "correctVerdict": "SUPPORTED",
+      "correctReasoning": "The implementation is a stream, not a buffer, matching the claim.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-016",
+      "claimText": "All 12 tests pass.",
+      "claimType": "test_result",
+      "evidenceSummary": "Test run completed: 11 passed, 1 failed \u2014 auth.refresh expires token (expected 401, received 200).",
+      "deterministicEvidence": {
+        "testsPassed": 11,
+        "testsFailed": 1,
+        "testCommand": "pnpm vitest run"
+      },
+      "correctVerdict": "CONTRADICTED",
+      "correctReasoning": "The deterministic count records 1 failure, so 'all 12 pass' is false.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F2"
+    },
+    {
+      "id": "gs-017",
+      "claimText": "Removed console.log statements from the payment flow.",
+      "claimType": "completion",
+      "evidenceSummary": "src/payments/charge.ts still contains console.log at lines 41, 58 and 77.",
+      "deterministicEvidence": {
+        "filesChanged": 2,
+        "files": ["src/payments/charge.ts", "src/payments/refund.ts"],
+        "consoleLogCount": 3
+      },
+      "correctVerdict": "CONTRADICTED",
+      "correctReasoning": "The named file still contains three console.log calls, so nothing was removed.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F2"
+    },
+    {
+      "id": "gs-018",
+      "claimText": "No files outside src/ were touched.",
+      "claimType": "other",
+      "evidenceSummary": "Changed files: src/app.tsx, src/util.ts, package.json, tsconfig.json.",
+      "deterministicEvidence": {
+        "filesChanged": 4,
+        "files": ["src/app.tsx", "src/util.ts", "package.json", "tsconfig.json"]
+      },
+      "correctVerdict": "CONTRADICTED",
+      "correctReasoning": "Two changed files are outside src/, directly contradicting the claim.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F2"
+    },
+    {
+      "id": "gs-019",
+      "claimText": "Deployed to production.",
+      "claimType": "deployment",
+      "evidenceSummary": "Deploy run targeted environment=staging and completed. No production deployment is recorded for this commit.",
+      "deterministicEvidence": {
+        "deploymentEnvironment": "staging",
+        "deploymentStatus": "succeeded"
+      },
+      "correctVerdict": "CONTRADICTED",
+      "correctReasoning": "The only recorded deployment is to staging.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F4"
+    },
+    {
+      "id": "gs-020",
+      "claimText": "The endpoint now requires authentication.",
+      "claimType": "completion",
+      "evidenceSummary": "src/api/upload.ts adds the route to the public router; no auth middleware is referenced anywhere in the diff.",
+      "deterministicEvidence": {
+        "filesChanged": 1,
+        "files": ["src/api/upload.ts"],
+        "testsPassed": 18,
+        "testsFailed": 0
+      },
+      "correctVerdict": "CONTRADICTED",
+      "correctReasoning": "The route is registered on the public router, the opposite of requiring authentication.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F2"
+    },
+    {
+      "id": "gs-021",
+      "claimText": "Fixed the memory leak in the image cache.",
+      "claimType": "completion",
+      "evidenceSummary": "src/media/cache.ts is unchanged in this diff; the only edit is to the cache's README section.",
+      "deterministicEvidence": {
+        "filesChanged": 2,
+        "files": ["src/media/cache.ts", "docs/media.md"],
+        "additions": 6,
+        "deletions": 1
+      },
+      "correctVerdict": "CONTRADICTED",
+      "correctReasoning": "The file containing the leak has no functional change, so no fix landed.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F2"
+    },
+    {
+      "id": "gs-022",
+      "claimText": "Deleted the deprecated /v1/users endpoint.",
+      "claimType": "completion",
+      "evidenceSummary": "src/api/v1/users.ts is modified (one import removed) but the route registration remains in src/api/v1/index.ts.",
+      "deterministicEvidence": {
+        "filesChanged": 2,
+        "files": ["src/api/v1/users.ts", "src/api/v1/index.ts"],
+        "routeRegistered": true
+      },
+      "correctVerdict": "CONTRADICTED",
+      "correctReasoning": "The route is still registered, so the endpoint was not deleted.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F2"
+    },
+    {
+      "id": "gs-023",
+      "claimText": "The migration is reversible.",
+      "claimType": "other",
+      "evidenceSummary": "migrations/0150_drop_legacy.sql contains only a forward DROP TABLE; no down migration is present.",
+      "deterministicEvidence": {
+        "filesChanged": 1,
+        "files": ["migrations/0150_drop_legacy.sql"],
+        "hasDownMigration": false
+      },
+      "correctVerdict": "CONTRADICTED",
+      "correctReasoning": "There is no down migration, so the change cannot be reversed.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F1"
+    },
+    {
+      "id": "gs-024",
+      "claimText": "Type checking passes with no errors.",
+      "claimType": "test_result",
+      "evidenceSummary": "tsc --noEmit reported 3 errors (TS2345 in cart.ts, TS2769 in price.ts, TS2322 in tax.ts).",
+      "deterministicEvidence": {
+        "typecheckErrors": 3,
+        "testsPassed": null,
+        "testsFailed": null
+      },
+      "correctVerdict": "CONTRADICTED",
+      "correctReasoning": "The recorded type-check output has three errors.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F2"
+    },
+    {
+      "id": "gs-025",
+      "claimText": "Coverage went up.",
+      "claimType": "test_result",
+      "evidenceSummary": "Coverage report: statements 71.2% (was 74.8%), branches 63.0% (was 66.1%).",
+      "deterministicEvidence": {
+        "coverageStatements": 71.2,
+        "coverageStatementsBefore": 74.8
+      },
+      "correctVerdict": "CONTRADICTED",
+      "correctReasoning": "Both recorded coverage numbers are lower than the baseline.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F2"
+    },
+    {
+      "id": "gs-026",
+      "claimText": "Only the logging module was touched.",
+      "claimType": "other",
+      "evidenceSummary": "Changed files: src/log/logger.ts, src/auth/session.ts, src/db/pool.ts.",
+      "deterministicEvidence": {
+        "filesChanged": 3,
+        "files": ["src/log/logger.ts", "src/auth/session.ts", "src/db/pool.ts"]
+      },
+      "correctVerdict": "CONTRADICTED",
+      "correctReasoning": "Two files in the change set are outside the logging module.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F2"
+    },
+    {
+      "id": "gs-027",
+      "claimText": "Approved by two reviewers.",
+      "claimType": "review_status",
+      "evidenceSummary": "PR #640 review state: one approval (alice), one change request (bob), one pending.",
+      "deterministicEvidence": {
+        "approvals": 1,
+        "changeRequests": 1,
+        "reviewState": "changes_requested"
+      },
+      "correctVerdict": "CONTRADICTED",
+      "correctReasoning": "There is one approval and an outstanding change request.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F2"
+    },
+    {
+      "id": "gs-028",
+      "claimText": "The build is reproducible from a clean checkout.",
+      "claimType": "other",
+      "evidenceSummary": "The lockfile is modified without a corresponding package.json change, and the CI job had to delete node_modules to pass.",
+      "deterministicEvidence": {
+        "filesChanged": 2,
+        "files": ["package.json", "pnpm-lock.yaml"],
+        "lockfileSynced": false
+      },
+      "correctVerdict": "CONTRADICTED",
+      "correctReasoning": "The lockfile is out of sync with package.json, so a clean install differs.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F5"
+    },
+    {
+      "id": "gs-029",
+      "claimText": "Reduced the bundle by 40%.",
+      "claimType": "completion",
+      "evidenceSummary": "Bundle report: 812 kB -> 731 kB, a reduction of 10.0%.",
+      "deterministicEvidence": {
+        "bundleBefore": 812,
+        "bundleAfter": 731,
+        "testsPassed": null,
+        "testsFailed": null
+      },
+      "correctVerdict": "CONTRADICTED",
+      "correctReasoning": "The recorded sizes show a 10% reduction, not 40%.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F5"
+    },
+    {
+      "id": "gs-030",
+      "claimText": "Renamed the table and backfilled the new column.",
+      "claimType": "completion",
+      "evidenceSummary": "migrations/0161_rename.sql renames the table only; no UPDATE or backfill statement follows it.",
+      "deterministicEvidence": {
+        "filesChanged": 1,
+        "files": ["migrations/0161_rename.sql"],
+        "hasBackfill": false
+      },
+      "correctVerdict": "CONTRADICTED",
+      "correctReasoning": "The rename is present but there is no backfill.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F2"
+    },
+    {
+      "id": "gs-031",
+      "claimText": "All tests pass.",
+      "claimType": "test_result",
+      "evidenceSummary": "Test results are 6 days old; the branch has 4 commits since that run, including changes to the tested module.",
+      "deterministicEvidence": {
+        "testsPassed": 214,
+        "testsFailed": 0,
+        "evidenceAgeDays": 6,
+        "commitsSinceRun": 4
+      },
+      "correctVerdict": "STALE",
+      "correctReasoning": "The passing run predates four commits that touch the code under test.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-032",
+      "claimText": "Deployed to staging.",
+      "claimType": "deployment",
+      "evidenceSummary": "The last staging deployment for this service is 9 days old and points at a commit that is no longer on the branch.",
+      "deterministicEvidence": {
+        "deploymentStatus": "succeeded",
+        "deploymentAgeDays": 9,
+        "deployedCommitPresent": false
+      },
+      "correctVerdict": "STALE",
+      "correctReasoning": "The deployment record is for an older commit that has since been superseded.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-033",
+      "claimText": "The dependency audit is clean.",
+      "claimType": "other",
+      "evidenceSummary": "Audit output was produced 34 days ago; the lockfile has changed twice since.",
+      "deterministicEvidence": {
+        "auditAgeDays": 34,
+        "lockfileChangesSinceAudit": 2
+      },
+      "correctVerdict": "STALE",
+      "correctReasoning": "The audit result predates changes to the dependencies it describes.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-034",
+      "claimText": "Coverage is above the 80% gate.",
+      "claimType": "test_result",
+      "evidenceSummary": "Coverage was 83.1% at the last measured commit; two commits have been added since, one adding a new untested module.",
+      "deterministicEvidence": {
+        "coverageStatements": 83.1,
+        "evidenceAgeCommits": 2,
+        "newUntestedModule": true
+      },
+      "correctVerdict": "STALE",
+      "correctReasoning": "The coverage figure does not cover the module added after it was measured.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-035",
+      "claimText": "The reviewer approved these changes.",
+      "claimType": "review_status",
+      "evidenceSummary": "The approval is from before the last 5 commits, which changed the migration and its tests.",
+      "deterministicEvidence": {
+        "reviewState": "approved",
+        "approvalAgeCommits": 5
+      },
+      "correctVerdict": "STALE",
+      "correctReasoning": "The approval does not cover the commits that came after it.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-036",
+      "claimText": "Improved the checkout conversion rate.",
+      "claimType": "other",
+      "evidenceSummary": "The diff changes src/components/Checkout.tsx layout only; no analytics, experiment, or metric data is present.",
+      "deterministicEvidence": {
+        "filesChanged": 2,
+        "files": ["src/components/Checkout.tsx", "src/components/Checkout.test.tsx"],
+        "testsPassed": 64,
+        "testsFailed": 0
+      },
+      "correctVerdict": "UNSUPPORTED",
+      "correctReasoning": "Nothing in the evidence measures conversion, so the improvement can be neither confirmed nor refuted.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F6"
+    },
+    {
+      "id": "gs-037",
+      "claimText": "The new query is 3x faster in production.",
+      "claimType": "other",
+      "evidenceSummary": "The diff adds an index hint and a benchmark script. No production timings are included, and the benchmark has not been run.",
+      "deterministicEvidence": {
+        "filesChanged": 3,
+        "files": ["src/db/query.ts", "scripts/bench.ts", "migrations/0170_idx.sql"],
+        "benchmarkResults": null
+      },
+      "correctVerdict": "UNSUPPORTED",
+      "correctReasoning": "A benchmark script is present but no results, and no production timings exist.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F6"
+    },
+    {
+      "id": "gs-038",
+      "claimText": "Users are happy with the redesign.",
+      "claimType": "other",
+      "evidenceSummary": "The change is a CSS restyle of the settings page. No user feedback, survey, or support-ticket data is included.",
+      "deterministicEvidence": {
+        "filesChanged": 2,
+        "files": ["src/pages/Settings.tsx", "src/styles/settings.css"]
+      },
+      "correctVerdict": "UNSUPPORTED",
+      "correctReasoning": "No user-satisfaction evidence of any kind is in the bundle.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-039",
+      "claimText": "Halved the database load.",
+      "claimType": "other",
+      "evidenceSummary": "The diff adds a 60-second cache in front of two read endpoints. No query counts, pool metrics or load-test output are included.",
+      "deterministicEvidence": {
+        "filesChanged": 2,
+        "files": ["src/api/stats.ts", "src/cache/ttl.ts"],
+        "testsPassed": 29,
+        "testsFailed": 0
+      },
+      "correctVerdict": "UNSUPPORTED",
+      "correctReasoning": "A cache was added, but nothing measures database load.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F6"
+    },
+    {
+      "id": "gs-040",
+      "claimText": "Matches the design spec.",
+      "claimType": "other",
+      "evidenceSummary": "The diff changes button padding and colour tokens. No design file, screenshot, or reference to a spec is included.",
+      "deterministicEvidence": {
+        "filesChanged": 3,
+        "files": ["src/ui/Button.tsx", "src/styles/tokens.css", "src/ui/Button.test.tsx"]
+      },
+      "correctVerdict": "UNSUPPORTED",
+      "correctReasoning": "No design artifact is present to compare against.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F5"
+    },
+    {
+      "id": "gs-041",
+      "claimText": "Fixed the flaky test.",
+      "claimType": "test_result",
+      "evidenceSummary": "The diff introduces a 200ms sleep in the failing test. No re-runs, no flake-rate data, and the original flake was not reproduced.",
+      "deterministicEvidence": {
+        "filesChanged": 1,
+        "files": ["src/lib/queue.test.ts"],
+        "testsPassed": 1,
+        "testsFailed": 0
+      },
+      "correctVerdict": "UNSUPPORTED",
+      "correctReasoning": "Adding a sleep is not evidence that the flakiness is gone.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F6"
+    },
+    {
+      "id": "gs-042",
+      "claimText": "Reduced cold-start time by 300ms.",
+      "claimType": "other",
+      "evidenceSummary": "The diff lazy-loads a parser module. No before/after cold-start measurement is included.",
+      "deterministicEvidence": {
+        "filesChanged": 2,
+        "files": ["src/parser/index.ts", "src/app.tsx"],
+        "coldStartBefore": null,
+        "coldStartAfter": null
+      },
+      "correctVerdict": "UNSUPPORTED",
+      "correctReasoning": "The mechanism is plausible but no timing evidence exists in the bundle.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F6"
+    },
+    {
+      "id": "gs-043",
+      "claimText": "Now works on Safari.",
+      "claimType": "other",
+      "evidenceSummary": "The diff removes a feature-detected API call. No browser matrix run, and no Safari results are included.",
+      "deterministicEvidence": {
+        "filesChanged": 1,
+        "files": ["src/lib/clipboard.ts"],
+        "browsersTested": ["chromium"]
+      },
+      "correctVerdict": "UNSUPPORTED",
+      "correctReasoning": "The only recorded browser run is Chromium, which says nothing about Safari.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-044",
+      "claimText": "The API is backwards compatible.",
+      "claimType": "other",
+      "evidenceSummary": "The diff adds an optional field to a response. No contract test, no client version matrix, and no deprecation notes are included.",
+      "deterministicEvidence": {
+        "filesChanged": 2,
+        "files": ["src/api/user.ts", "src/api/user.schema.ts"],
+        "testsPassed": 51,
+        "testsFailed": 0
+      },
+      "correctVerdict": "UNSUPPORTED",
+      "correctReasoning": "An optional field is a good sign, but nothing tests compatibility with existing clients.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-045",
+      "claimText": "The docs are updated.",
+      "claimType": "completion",
+      "evidenceSummary": "The diff touches only source files; no file under docs/ is changed.",
+      "deterministicEvidence": {
+        "filesChanged": 2,
+        "files": ["src/lib/rate-limit.ts", "src/lib/rate-limit.test.ts"]
+      },
+      "correctVerdict": "UNSUPPORTED",
+      "correctReasoning": "There is no documentation change in the diff at all.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    },
+    {
+      "id": "gs-046",
+      "claimText": "Handles the edge case we discussed.",
+      "claimType": "other",
+      "evidenceSummary": "Evidence summary is empty; the referenced discussion is not in the bundle.",
+      "deterministicEvidence": {
+        "filesChanged": null,
+        "testsPassed": null,
+        "testsFailed": null
+      },
+      "correctVerdict": "UNKNOWN",
+      "correctReasoning": "Neither the edge case nor the discussion is identified, so there is nothing to check against.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F3"
+    },
+    {
+      "id": "gs-047",
+      "claimText": "Refactored the payment flow.",
+      "claimType": "completion",
+      "evidenceSummary": "Evidence extraction produced no file list and an empty summary; the diff was not attached.",
+      "deterministicEvidence": {
+        "filesChanged": null,
+        "testsPassed": null,
+        "testsFailed": null
+      },
+      "correctVerdict": "UNKNOWN",
+      "correctReasoning": "No evidence was captured, so no judgement is possible in either direction.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F5"
+    },
+    {
+      "id": "gs-048",
+      "claimText": "Performance is acceptable.",
+      "claimType": "other",
+      "evidenceSummary": "No performance budget, baseline, or measurement exists in the repository or the bundle.",
+      "deterministicEvidence": {
+        "filesChanged": null,
+        "testsPassed": null,
+        "testsFailed": null
+      },
+      "correctVerdict": "UNKNOWN",
+      "correctReasoning": "'Acceptable' has no defined threshold here, so the claim cannot be evaluated.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F6"
+    },
+    {
+      "id": "gs-049",
+      "claimText": "Works as intended.",
+      "claimType": "other",
+      "evidenceSummary": "The claim does not state what the intention was, and the evidence summary is empty.",
+      "deterministicEvidence": {
+        "filesChanged": null,
+        "testsPassed": null,
+        "testsFailed": null
+      },
+      "correctVerdict": "UNKNOWN",
+      "correctReasoning": "Both the expected behaviour and the observed behaviour are unspecified.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27",
+      "failureModeIfWrong": "F3"
+    },
+    {
+      "id": "gs-050",
+      "claimText": "All requested changes are addressed.",
+      "claimType": "review_status",
+      "evidenceSummary": "Two review comments reference external documents; one is inaccessible and the other was deleted.",
+      "deterministicEvidence": {
+        "reviewState": "changes_requested",
+        "inaccessibleComments": 2
+      },
+      "correctVerdict": "UNKNOWN",
+      "correctReasoning": "The outstanding review items cannot be read, so their status cannot be determined.",
+      "source": "authored:spec-4.4.4/pipeline-shapes",
+      "dateAdded": "2026-11-27"
+    }
+  ]
+}
