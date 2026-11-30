@@ -700,6 +700,106 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    /*
+     * ── 4.6 — PMF INSTRUMENTATION ──────────────────────────────────────
+     *
+     * Three collections: the survey responses, the signup attribution, and the
+     * computed analytics. They are grouped here because they share one hazard:
+     * each is a number that decides whether Phase 4 exits, and every one of them
+     * is either written by a client or represents a client's claim about
+     * themselves.
+     *
+     * The alternative — letting the admin dashboard read the raw collections —
+     * was rejected. See the note on `analytics` below.
+     */
+
+    /*
+     * `surveys/{ownerUid}/responses/{responseId}` — the Sean Ellis answers.
+     *
+     * ── WHY THE OWNER MAY CREATE BUT NEVER UPDATE ────────────────────
+     *
+     * The score is `very_disappointed / qualifying`. A respondent who could
+     * rewrite their answer after seeing the dashboard could move it, and the
+     * whole point of the number is that it was given before anyone knew what it
+     * would be. Immutability makes the freeze structural rather than a promise.
+     *
+     * `answer` and `verificationCount` are validated for SHAPE only. The rules
+     * cannot verify that the user really has 5 verifications — that needs a
+     * read of an unbounded collection. The consequence is bounded and worth
+     * naming: a determined user could inflate their own verification count in
+     * their own response. They cannot inflate the SAMPLE SIZE, which is what the
+     * score's reliability depends on.
+     */
+    match /surveys/{uid}/responses/{responseId} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isPmfAdmin());
+
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly([
+             'question', 'answer', 'verificationCount', 'createdAt'
+           ])
+        && request.resource.data.question == 'sean_ellis_v1'
+        && request.resource.data.answer in [
+             'very_disappointed', 'somewhat_disappointed',
+             'not_disappointed', 'no_longer_use'
+           ]
+        && request.resource.data.verificationCount is int
+        && request.resource.data.verificationCount >= 0
+        && request.resource.data.verificationCount <= 100000;
+
+      // An answer that can be edited is not an answer.
+      allow update, delete: if false;
+    }
+
+    /*
+     * `userAttribution/{ownerUid}` — 4.6.4's signup answer.
+     *
+     * One document per user, created at signup and never edited. Editing it
+     * would let a user re-answer to change the organic-growth rate, which is a
+     * number about the market rather than about them.
+     *
+     * `otherText` is optional and bounded: it is rendered in the dashboard, and
+     * an unbounded string on a client-writable path that an admin views is a
+     * place to put a cross-site payload.
+     */
+    match /userAttribution/{uid} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['source', 'otherText', 'createdAt'])
+        && request.resource.data.source in [
+             'colleague', 'twitter', 'reddit', 'search', 'blog', 'other'
+           ]
+        && (
+             !('otherText' in request.resource.data)
+             || request.resource.data.otherText == null
+             || (request.resource.data.otherText is string
+                 && request.resource.data.otherText.size() <= 200)
+           );
+
+      allow update, delete: if false;
+    }
+
+    /*
+     * `analytics/**` — the computed metrics.
+     *
+     * ── WHY NO CLIENT MAY READ THIS ──────────────────────────────────
+     *
+     * These documents aggregate ACROSS users: the retention rate is all
+     * activated users, the organic rate is every signup. They contain no claim
+     * text and no code, but they do describe the business, and a per-user
+     * read grant on an aggregate is how aggregates leak.
+     *
+     * Only the scheduled functions write them (Admin SDK, which bypasses these
+     * rules). 4.6.5's dashboard reads them through a callable that checks an
+     * admin claim — not through this path. `allow read, write: if false` for
+     * clients is therefore the correct rule, not a placeholder.
+     */
+    match /analytics/{document=**} {
+      allow read, write: if false;
+    }
+
     /* ---------------------------------------------------------------- */
     /* 4.2.4 — weekly summaries                                         */
     /* ---------------------------------------------------------------- */

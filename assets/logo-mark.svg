@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Proofline">
+  <title>Proofline mark</title>
+  <defs>
+    <linearGradient id="pl-grad" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#5eead4"/>
+      <stop offset="0.4" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="pl-sheet" x1="0.25" y1="0" x2="0.75" y2="1">
+      <stop offset="0" stop-color="#101d33"/>
+      <stop offset="1" stop-color="#020617"/>
+    </linearGradient>
+    <linearGradient id="pl-glint" x1="0.15" y1="0" x2="0.65" y2="0.85">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.012"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="pl-glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2.4" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <clipPath id="pl-clip">
+      <rect x="6" y="6" width="116" height="116" rx="28"/>
+    </clipPath>
+  </defs>
+
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#pl-sheet)"/>
+  <g clip-path="url(#pl-clip)">
+    <rect x="6" y="6" width="116" height="116" fill="url(#pl-glint)"/>
+  </g>
+  <rect x="6.5" y="6.5" width="115" height="115" rx="27.5" fill="none"
+        stroke="#ffffff" stroke-opacity="0.09" stroke-width="1"/>
+
+  <!--
+    The page, with one folded corner.
+
+    ── WHY RULED LINES AND NOT A DIAGONAL ───────────────────────────────────
+    A diagonal seam was tried first, as "the line in Proofline". At 512px it
+    read as a scratch across the icon, and at 32px it vanished — it was
+    decoration with no meaning. Ruled lines do the same job and carry the
+    product: this is a document whose lines of text have been VERIFIED, and the
+    check is struck across them. That is also why the check crosses the rules
+    rather than sitting beside them.
+  -->
+  <path d="M42 28 h31 l20 20 v45 a5 5 0 0 1 -5 5 h-46 a5 5 0 0 1 -5 -5 v-60 a5 5 0 0 1 5 -5 z"
+        fill="#ffffff" fill-opacity="0.055" stroke="#ffffff" stroke-opacity="0.24" stroke-width="1.6"
+        stroke-linejoin="round"/>
+  <path d="M73 28 v14 a6 6 0 0 0 6 6 h14" fill="none"
+        stroke="#ffffff" stroke-opacity="0.28" stroke-width="1.6" stroke-linejoin="round"/>
+
+  <!-- Lines of text. Two survive to 32px; the third is the one the check cuts. -->
+  <g stroke="#ffffff" stroke-opacity="0.30" stroke-width="2.4" stroke-linecap="round">
+    <path d="M50 45 h13"/>
+    <path d="M50 55 h22"/>
+  </g>
+  <path d="M50 65 h10" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2.4" stroke-linecap="round"/>
+
+  <!--
+    THE MARK: struck across the ruled text, on the diagonal the rules are not.
+    Stroke 8.5 and vertices inset so the check stays within the page's width —
+    at 512 an earlier version burst out of the document and read as two
+    unrelated shapes.
+  -->
+  <path d="M48 68 L60 80 L88 46"
+        fill="none" stroke="url(#pl-grad)" stroke-width="8.5"
+        stroke-linecap="round" stroke-linejoin="round" filter="url(#pl-glow)"/>
+</svg>

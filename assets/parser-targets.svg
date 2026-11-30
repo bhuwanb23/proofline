@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" width="1200" height="640" role="img" aria-label="One Rust crate compiled to four targets">
+  <title>One parser, four targets</title>
+  <defs>
+    <linearGradient id="tbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#050b18"/><stop offset="0.55" stop-color="#020617"/><stop offset="1" stop-color="#06101d"/>
+    </linearGradient>
+    <linearGradient id="tacc" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5eead4"/><stop offset="0.45" stop-color="#22d3ee"/><stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="tcrate" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="#132a44"/><stop offset="1" stop-color="#0a1626"/>
+    </linearGradient>
+    <filter id="tglow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="9" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <marker id="tarw" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+      <path d="M0 1 L8 5 L0 9 z" fill="#33506f"/>
+    </marker>
+    <pattern id="tgrid" width="30" height="30" patternUnits="userSpaceOnUse">
+      <path d="M30 0 H0 V30" fill="none" stroke="#ffffff" stroke-opacity="0.02" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="640" fill="url(#tbg)"/>
+  <rect width="1200" height="640" fill="url(#tgrid)"/>
+
+  <!-- ── THE CRATE ─────────────────────────────────────────────────────── -->
+  <g transform="translate(40 232)">
+    <rect width="292" height="156" rx="16" fill="url(#tcrate)" stroke="#2f6f86" stroke-width="1.4"/>
+    <text x="24" y="34" font-family="JetBrains Mono, monospace" font-size="11" fill="#22d3ee" letter-spacing="1.4">
+      packages/evidence-parser
+    </text>
+    <text x="24" y="68" font-family="Inter, sans-serif" font-size="26" font-weight="600"
+          letter-spacing="-0.9" fill="#f1f5f9">One Rust crate</text>
+    <text x="24" y="94" font-family="JetBrains Mono, monospace" font-size="12.5" fill="#8aa0bb">src/lib.rs · src/ffi.rs</text>
+    <text x="24" y="114" font-family="JetBrains Mono, monospace" font-size="12.5" fill="#8aa0bb">src/jni.rs · tests/</text>
+    <g transform="translate(24 126)">
+      <rect width="74" height="22" rx="6" fill="#22d3ee" fill-opacity="0.13" stroke="#22d3ee" stroke-opacity="0.32"/>
+      <text x="37" y="15" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#67e8f9">67 tests</text>
+      <rect x="82" width="88" height="22" rx="6" fill="#22d3ee" fill-opacity="0.13" stroke="#22d3ee" stroke-opacity="0.32"/>
+      <text x="126" y="15" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#67e8f9">0 unsound</text>
+    </g>
+  </g>
+
+  <!-- ── FOUR TARGETS ──────────────────────────────────────────────────── -->
+  <g font-family="Inter, sans-serif">
+    <!-- WEB -->
+    <g transform="translate(430 40)">
+      <rect width="330" height="118" rx="14" fill="#071120" stroke="#1e3a5f"/>
+      <rect x="0" y="0" width="4" height="118" rx="2" fill="url(#tacc)"/>
+      <circle cx="30" cy="32" r="4.5" fill="#34d399"/>
+      <text x="46" y="37" font-size="17" font-weight="600" fill="#e8eef7">web</text>
+      <text x="30" y="64" font-family="JetBrains Mono, monospace" font-size="12" fill="#7dd3fc">wasm32-unknown-unknown</text>
+      <text x="30" y="86" font-size="12" fill="#64748b">166 parity tests against the native build</text>
+      <text x="30" y="104" font-family="JetBrains Mono, monospace" font-size="11" fill="#38bdf8">✓ compiled · ✓ executed</text>
+    </g>
+    <!-- VS CODE -->
+    <g transform="translate(430 176)">
+      <rect width="330" height="118" rx="14" fill="#071120" stroke="#1e3a5f"/>
+      <rect x="0" y="0" width="4" height="118" rx="2" fill="url(#tacc)"/>
+      <circle cx="30" cy="32" r="4.5" fill="#34d399"/>
+      <text x="46" y="37" font-size="17" font-weight="600" fill="#e8eef7">VS Code</text>
+      <text x="30" y="64" font-family="JetBrains Mono, monospace" font-size="12" fill="#7dd3fc">x86_64 · aarch64 stdio</text>
+      <text x="30" y="86" font-size="12" fill="#64748b">native binary, JSON-RPC over stdio</text>
+      <text x="30" y="104" font-family="JetBrains Mono, monospace" font-size="11" fill="#38bdf8">✓ compiled · ✓ executed</text>
+    </g>
+    <!-- ANDROID -->
+    <g transform="translate(430 312)">
+      <rect width="330" height="118" rx="14" fill="#071120" stroke="#1e3a5f"/>
+      <rect x="0" y="0" width="4" height="118" rx="2" fill="url(#tacc)"/>
+      <circle cx="30" cy="32" r="4.5" fill="#34d399"/>
+      <text x="46" y="37" font-size="17" font-weight="600" fill="#e8eef7">Android</text>
+      <text x="30" y="64" font-family="JetBrains Mono, monospace" font-size="12" fill="#7dd3fc">arm64-v8a · armeabi-v7a</text>
+      <text x="30" y="86" font-size="12" fill="#64748b">470,344 B + 321,420 B · JNI .so</text>
+      <text x="30" y="104" font-family="JetBrains Mono, monospace" font-size="11" fill="#38bdf8">✓ symbols verified · ✓ JVM harness</text>
+    </g>
+    <!-- iOS -->
+    <g transform="translate(430 448)">
+      <rect width="330" height="118" rx="14" fill="#0b0f16" stroke="#4a3a1e" stroke-dasharray="5 4"/>
+      <rect x="0" y="0" width="4" height="118" rx="2" fill="#f59e0b" opacity="0.7"/>
+      <circle cx="30" cy="32" r="4.5" fill="#f59e0b"/>
+      <text x="46" y="37" font-size="17" font-weight="600" fill="#d8c9a8">iOS</text>
+      <text x="30" y="64" font-family="JetBrains Mono, monospace" font-size="12" fill="#c8a86a">aarch64-apple-ios</text>
+      <text x="30" y="86" font-size="12" fill="#8a7a5c">C ABI static lib .a, 3 symbols</text>
+      <text x="30" y="104" font-family="JetBrains Mono, monospace" font-size="11" fill="#f59e0b">◐ written · needs macOS to link</text>
+    </g>
+  </g>
+
+  <!--
+    Connectors from the crate to each target. Drawn as one bezier fan rather than
+    four straight lines: the fan is what makes "one thing, four outputs" legible
+    at a glance, which is the entire claim of §4.5.
+  -->
+  <g fill="none" stroke="#33506f" stroke-width="1.5">
+    <path d="M332 310 C 380 310, 382 99, 428 99" marker-end="url(#tarw)"/>
+    <path d="M332 310 C 380 310, 382 235, 428 235" marker-end="url(#tarw)"/>
+    <path d="M332 310 C 380 310, 382 371, 428 371" marker-end="url(#tarw)"/>
+    <path d="M332 310 C 380 310, 382 507, 428 507" stroke-dasharray="5 4" marker-end="url(#tarw)"/>
+  </g>
+
+  <!-- ── THE CLAIM ─────────────────────────────────────────────────────── -->
+  <g transform="translate(812 40)">
+    <rect width="348" height="526" rx="16" fill="#061019" stroke="#1a3550"/>
+    <text x="28" y="40" font-family="JetBrains Mono, monospace" font-size="11" fill="#22d3ee" letter-spacing="1.4">
+      THE CLAIM
+    </text>
+    <text x="28" y="76" font-family="Inter, sans-serif" font-size="21" font-weight="600"
+          letter-spacing="-0.6" fill="#f1f5f9">Zero logic</text>
+    <text x="28" y="102" font-family="Inter, sans-serif" font-size="21" font-weight="600"
+          letter-spacing="-0.6" fill="#f1f5f9">divergence</text>
+
+    <text x="28" y="140" font-family="Inter, sans-serif" font-size="12.5" fill="#8aa0bb">The same diff, parsed on</text>
+    <text x="28" y="159" font-family="Inter, sans-serif" font-size="12.5" fill="#8aa0bb">every target, must yield the</text>
+    <text x="28" y="178" font-family="Inter, sans-serif" font-size="12.5" fill="#8aa0bb">same atom ids. Not "similar" —</text>
+    <text x="28" y="197" font-family="Inter, sans-serif" font-size="12.5" fill="#8aa0bb">byte-identical payloads.</text>
+
+    <line x1="28" y1="222" x2="320" y2="222" stroke="#ffffff" stroke-opacity="0.08"/>
+
+    <text x="28" y="252" font-family="Inter, sans-serif" font-size="12" fill="#64748b">FIXTURE</text>
+    <text x="28" y="276" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#7dd3fc">c-harness/capture.c</text>
+    <text x="28" y="296" font-family="Inter, sans-serif" font-size="11.5" fill="#64748b">Real JSON, captured from the host</text>
+    <text x="28" y="314" font-family="Inter, sans-serif" font-size="11.5" fill="#64748b">build, reused verbatim in the Kotlin</text>
+    <text x="28" y="332" font-family="Inter, sans-serif" font-size="11.5" fill="#64748b">and Swift test suites.</text>
+
+    <line x1="28" y1="356" x2="320" y2="356" stroke="#ffffff" stroke-opacity="0.08"/>
+
+    <text x="28" y="386" font-family="Inter, sans-serif" font-size="12" fill="#64748b">THE BOUNDARY BUGS THIS FOUND</text>
+    <g font-family="Inter, sans-serif" font-size="11.5" fill="#a8b8cb">
+      <circle cx="33" cy="407" r="2.5" fill="#f43f5e"/>
+      <text x="44" y="411">null jstring read as empty string</text>
+      <circle cx="33" cy="431" r="2.5" fill="#f43f5e"/>
+      <text x="44" y="435">loadLibrary caching its own failure</text>
+      <circle cx="33" cy="455" r="2.5" fill="#f43f5e"/>
+      <text x="44" y="459">optional deps in the wasm graph</text>
+    </g>
+    <text x="28" y="486" font-family="Inter, sans-serif" font-size="11" fill="#5c6f86">
+      None are visible in a browser demo.
+    </text>
+    <text x="28" y="503" font-family="Inter, sans-serif" font-size="11" fill="#5c6f86">
+      All three break a real device.
+    </text>
+  </g>
+
+  <!-- legend -->
+  <g transform="translate(430 610)" font-family="Inter, sans-serif" font-size="11.5">
+    <circle cx="0" cy="0" r="4" fill="#34d399"/>
+    <text x="12" y="4" fill="#7d8ea6">compiled and executed in this environment</text>
+    <circle cx="290" cy="0" r="4" fill="#f59e0b"/>
+    <text x="302" y="4" fill="#7d8ea6">written, blocked on a toolchain</text>
+  </g>
+</svg>

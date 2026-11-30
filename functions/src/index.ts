@@ -406,3 +406,22 @@ export { fetchPRData, saveGitHubInstallation, signAppJwt } from "./github-app.js
 
 /* 4.4.3 step 1 — the monthly override export. See export-overrides.ts. */
 export { exportOverrides } from "./export-overrides.js";
+
+/* ------------------------------------------------------------------ */
+/* 4.6 — PMF measurement                                               */
+/* ------------------------------------------------------------------ */
+
+/*
+ * 4.6.3's weekly retention snapshot, Monday 09:00 UTC — the same slot as the
+ * digest above, deliberately: the two reports describe the same week and a
+ * reader comparing them must not have to ask which week each covers. Separate
+ * functions because a failure in one must not block the other.
+ */
+export { computeWeeklyRetention } from "./weekly-retention.js";
+
+/*
+ * 4.6.5's admin dashboard data, behind the `pmfAdmin` custom claim. Not a direct
+ * Firestore read — see the file header for why the rules forbid that and what
+ * "no separate analytics infrastructure" still means here.
+ */
+export { ADMIN_CLAIM, getPmfDashboard } from "./pmf-dashboard.js";

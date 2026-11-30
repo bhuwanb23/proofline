@@ -24,6 +24,7 @@ export * from "./connectivity";
 export * from "./auth";
 export * from "./remote-config";
 export * from "./firestore";
+export * from "./pmf";
 
 /* --- AI: Stage 1 (on-device) --- */
 export {

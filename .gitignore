@@ -105,3 +105,4 @@ apps/ios/build/
 apps/ios/DerivedData/
 apps/ios/*.xcworkspace/xcuserdata/
 apps/ios/*.xcodeproj/xcuserdata/
+.vitest/

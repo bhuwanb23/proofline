@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="Proofline — a claim is only verified when the evidence supports it">
+  <title>Proofline</title>
+  <defs>
+    <linearGradient id="sbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#050d1a"/><stop offset="0.45" stop-color="#020617"/><stop offset="1" stop-color="#07121f"/>
+    </linearGradient>
+    <linearGradient id="sacc" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#5eead4"/><stop offset="0.45" stop-color="#22d3ee"/><stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="sink" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cbd5e1"/>
+    </linearGradient>
+    <radialGradient id="sbloom" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity="0.20"/>
+      <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="sglow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="3" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <pattern id="sgrid" width="34" height="34" patternUnits="userSpaceOnUse">
+      <path d="M34 0 H0 V34" fill="none" stroke="#ffffff" stroke-opacity="0.024" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="630" fill="url(#sbg)"/>
+  <rect width="1200" height="630" fill="url(#sgrid)"/>
+  <ellipse cx="920" cy="120" rx="420" ry="300" fill="url(#sbloom)"/>
+
+  <!-- ── MARK ──────────────────────────────────────────────────────────── -->
+  <g transform="translate(80 78) scale(0.62)">
+    <rect x="6" y="6" width="116" height="116" rx="28" fill="#0b1424"/>
+    <rect x="6.5" y="6.5" width="115" height="115" rx="27.5" fill="none"
+          stroke="#ffffff" stroke-opacity="0.11"/>
+    <path d="M42 28 h31 l20 20 v45 a5 5 0 0 1 -5 5 h-46 a5 5 0 0 1 -5 -5 v-60 a5 5 0 0 1 5 -5 z"
+          fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.26" stroke-width="1.6"/>
+    <path d="M73 28 v14 a6 6 0 0 0 6 6 h14" fill="none"
+          stroke="#ffffff" stroke-opacity="0.28" stroke-width="1.6"/>
+    <g stroke="#ffffff" stroke-opacity="0.30" stroke-width="2.4" stroke-linecap="round">
+      <path d="M50 45 h13"/><path d="M50 55 h22"/>
+    </g>
+    <path d="M48 68 L60 80 L88 46" fill="none" stroke="url(#sacc)"
+          stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round" filter="url(#sglow)"/>
+  </g>
+
+  <text x="178" y="128" font-family="Inter, sans-serif" font-size="34" font-weight="600"
+        letter-spacing="-1" fill="url(#sink)">Proofline</text>
+  <text x="180" y="152" font-family="JetBrains Mono, monospace" font-size="12.5" fill="#5c7590">
+    evidence-bound verification
+  </text>
+
+  <!-- ── HEADLINE ──────────────────────────────────────────────────────── -->
+  <text x="80" y="268" font-family="Inter, sans-serif" font-size="58" font-weight="600"
+        letter-spacing="-2.2" fill="#f8fafc">A claim is only verified</text>
+  <text x="80" y="336" font-family="Inter, sans-serif" font-size="58" font-weight="600"
+        letter-spacing="-2.2" fill="#f8fafc">when the evidence</text>
+  <text x="80" y="404" font-family="Inter, sans-serif" font-size="58" font-weight="600"
+        letter-spacing="-2.2" fill="url(#sacc)">actually supports it.</text>
+
+  <text x="84" y="450" font-family="Inter, sans-serif" font-size="17.5" fill="#8aa0bb">
+    One Rust parser, four targets, and a guard that will not let a model invent a citation.
+  </text>
+
+  <!-- ── PROOF STRIP ───────────────────────────────────────────────────── -->
+  <g transform="translate(80 500)" font-family="Inter, sans-serif">
+    <line x1="0" y1="0" x2="1040" y2="0" stroke="#ffffff" stroke-opacity="0.08"/>
+    <g transform="translate(0 26)">
+      <text x="0" y="0" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#4d6478" letter-spacing="1.2">PARSER</text>
+      <text x="0" y="22" font-family="JetBrains Mono, monospace" font-size="14" fill="#cbd5e1">4 targets</text>
+    </g>
+    <g transform="translate(210 26)">
+      <text x="0" y="0" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#4d6478" letter-spacing="1.2">TESTS</text>
+      <text x="0" y="22" font-family="JetBrains Mono, monospace" font-size="14" fill="#cbd5e1">1,410 green</text>
+    </g>
+    <g transform="translate(420 26)">
+      <text x="0" y="0" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#4d6478" letter-spacing="1.2">CITATIONS</text>
+      <text x="0" y="22" font-family="JetBrains Mono, monospace" font-size="14" fill="#cbd5e1">guard-checked</text>
+    </g>
+    <g transform="translate(630 26)">
+      <text x="0" y="0" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#4d6478" letter-spacing="1.2">INFERENCE</text>
+      <text x="0" y="22" font-family="JetBrains Mono, monospace" font-size="14" fill="#cbd5e1">on-device</text>
+    </g>
+    <g transform="translate(840 26)">
+      <text x="0" y="0" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#4d6478" letter-spacing="1.2">LICENCE</text>
+      <text x="0" y="22" font-family="JetBrains Mono, monospace" font-size="14" fill="#cbd5e1">source available</text>
+    </g>
+  </g>
+</svg>

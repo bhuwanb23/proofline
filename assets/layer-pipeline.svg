@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660" role="img" aria-label="A handoff moving through the three layers">
+  <title>One handoff, three layers</title>
+  <defs>
+    <linearGradient id="lbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#050b18"/><stop offset="0.5" stop-color="#020617"/><stop offset="1" stop-color="#06101d"/>
+    </linearGradient>
+    <linearGradient id="lacc" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22d3ee"/><stop offset="0.5" stop-color="#818cf8"/><stop offset="1" stop-color="#34d399"/>
+    </linearGradient>
+    <linearGradient id="lflow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22d3ee"/><stop offset="0.5" stop-color="#818cf8"/><stop offset="1" stop-color="#34d399"/>
+    </linearGradient>
+    <filter id="lglow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="7" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <marker id="larw" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 1 L8 5 L0 9 z" fill="#5b7391"/>
+    </marker>
+    <pattern id="lgrid" width="30" height="30" patternUnits="userSpaceOnUse">
+      <path d="M30 0 H0 V30" fill="none" stroke="#ffffff" stroke-opacity="0.02" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="660" fill="url(#lbg)"/>
+  <rect width="1200" height="660" fill="url(#lgrid)"/>
+
+  <!-- HEADER -->
+  <text x="48" y="52" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#22d3ee" letter-spacing="1.6">THE PIPELINE</text>
+  <text x="48" y="90" font-family="Inter, sans-serif" font-size="30" font-weight="600" letter-spacing="-1" fill="#f1f5f9">
+    One handoff, three layers
+  </text>
+  <text x="48" y="118" font-family="Inter, sans-serif" font-size="13.5" fill="#7d8ea6">
+    The diff never reaches a model. The model never invents evidence. And nothing leaves the device unless it has to.
+  </text>
+
+  <!-- ══ STAGE 1: THE INPUT ══════════════════════════════════════════════ -->
+  <g transform="translate(48 158)">
+    <rect width="212" height="196" rx="14" fill="#070f1c" stroke="#1a2b40"/>
+    <text x="20" y="30" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#475569" letter-spacing="1.2">INPUT</text>
+    <g font-family="JetBrains Mono, monospace" font-size="10.5">
+      <text x="20" y="58" fill="#3f5a75">diff --git a/src/x.ts</text>
+      <text x="20" y="76" fill="#3f5a75">@@ -12,7 +12,9 @@</text>
+      <text x="20" y="94" fill="#4b7a5c">+ if (!claim.verdict)</text>
+      <text x="20" y="112" fill="#4b7a5c">+   return fallback();</text>
+      <text x="20" y="130" fill="#7a4b4b">- return claim.verdict</text>
+      <text x="20" y="156" fill="#3f5a75">--- test output ---</text>
+      <text x="20" y="174" fill="#4b7a5c">PASS src/claims.test.ts</text>
+    </g>
+    <text x="20" y="196" font-family="Inter, sans-serif" font-size="11" fill="#c2410c"></text>
+  </g>
+
+  <!-- flow -->
+  <path d="M272 256 H322" stroke="#5b7391" stroke-width="2" marker-end="url(#larw)"/>
+
+  <!-- ══ STAGE 2: LAYER 1 ════════════════════════════════════════════════ -->
+  <g transform="translate(336 158)">
+    <rect width="252" height="196" rx="14" fill="#071522" stroke="#2f6f86" stroke-width="1.3"/>
+    <text x="20" y="30" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#22d3ee" letter-spacing="1.2">LAYER 1 · RUST</text>
+    <text x="20" y="58" font-family="Inter, sans-serif" font-size="16" font-weight="600" fill="#e8eef7">Deterministic</text>
+    <text x="20" y="78" font-family="Inter, sans-serif" font-size="16" font-weight="600" fill="#e8eef7">extraction</text>
+    <g font-family="JetBrains Mono, monospace" font-size="10.5" fill="#7dd3fc">
+      <text x="20" y="106">parseEvidence(diff, tests)</text>
+      <text x="20" y="126">→ diffStats · testStats</text>
+      <text x="20" y="146">→ 14 evidence atoms</text>
+    </g>
+    <text x="20" y="172" font-family="Inter, sans-serif" font-size="10.5" fill="#5c6f86">no network · no model · 1.2 MB wasm</text>
+  </g>
+
+  <path d="M600 256 H650" stroke="#5b7391" stroke-width="2" marker-end="url(#larw)"/>
+
+  <!-- ══ STAGE 3: LAYER 2 ════════════════════════════════════════════════ -->
+  <g transform="translate(664 158)">
+    <rect width="252" height="196" rx="14" fill="#0d1226" stroke="#4c4a8f" stroke-width="1.3"/>
+    <text x="20" y="30" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#a5b4fc" letter-spacing="1.2">LAYER 2 · ON-DEVICE</text>
+    <text x="20" y="58" font-family="Inter, sans-serif" font-size="16" font-weight="600" fill="#e8eef7">Judgement</text>
+    <text x="20" y="78" font-family="Inter, sans-serif" font-size="16" font-weight="600" fill="#e8eef7">over atoms</text>
+    <g font-family="JetBrains Mono, monospace" font-size="10.5" fill="#a5b4fc">
+      <text x="20" y="106">Nano / Foundation Models</text>
+      <text x="20" y="126">reads atoms, never the diff</text>
+      <text x="20" y="146">cites atom ids only</text>
+    </g>
+    <rect x="20" y="160" width="212" height="24" rx="6" fill="#6d28d9" fill-opacity="0.2" stroke="#8b5cf6" stroke-opacity="0.45"/>
+    <text x="126" y="176" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#ddd6fe">
+      guardVerdict() checks every cite
+    </text>
+  </g>
+
+  <path d="M928 256 H978" stroke="#5b7391" stroke-width="2" marker-end="url(#larw)"/>
+
+  <!-- ══ STAGE 4: THE VERDICT ════════════════════════════════════════════ -->
+  <g transform="translate(992 158)">
+    <rect width="160" height="196" rx="14" fill="#061019" stroke="#1a3550"/>
+    <text x="16" y="30" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#475569" letter-spacing="1.2">OUTPUT</text>
+    <g transform="translate(16 46)">
+      <rect width="128" height="30" rx="7" fill="#7f1d1d" fill-opacity="0.28" stroke="#f43f5e" stroke-opacity="0.45"/>
+      <text x="64" y="20" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#fda4af">CONTRADICTED</text>
+    </g>
+    <g font-family="JetBrains Mono, monospace" font-size="9.5" fill="#7d8ea6">
+      <text x="16" y="100">cited: 3 atoms</text>
+      <text x="16" y="116">confidence 0.91</text>
+      <text x="16" y="132">source: on-device</text>
+      <text x="16" y="148">stayed local ✓</text>
+    </g>
+    <text x="16" y="176" font-family="Inter, sans-serif" font-size="10" fill="#34d399">nothing sent to a server</text>
+  </g>
+
+  <!--
+    THE LOW-CONFIDENCE BRANCH.
+
+    Drawn as a separate path DOWN from layer 2 rather than a fourth stage, because
+    it is not a stage — it is the exception, and it only happens when the guard
+    passes a verdict the model was not sure about. Drawing it in the main flow
+    would imply every handoff goes to the cloud, which is the opposite of the
+    product's claim.
+  -->
+  <g>
+    <path d="M790 354 V404 H600" fill="none" stroke="#33506f" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <path d="M600 404 V446" fill="none" stroke="#33506f" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#larw)"/>
+    <text x="806" y="386" font-family="Inter, sans-serif" font-size="11" fill="#5c6f86">
+      only when confidence &lt; threshold
+    </text>
+
+    <g transform="translate(336 460)">
+      <rect width="528" height="86" rx="13" fill="#081624" stroke="#2f4a6b"/>
+      <text x="22" y="30" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#7dd3fc" letter-spacing="1.2">LAYER 3 · CLOUD</text>
+      <text x="22" y="56" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#e8eef7">
+        Escalation, then the measurement loop
+      </text>
+      <text x="22" y="76" font-family="Inter, sans-serif" font-size="11.5" fill="#64748b">
+        Overrides → override corpus → golden set → prompt revision, gated by regression
+      </text>
+      <text x="506" y="56" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="11" fill="#38bdf8">~9% of claims</text>
+    </g>
+  </g>
+
+  <!-- ══ THE NUMBERS ═════════════════════════════════════════════════════ -->
+  <g transform="translate(48 578)">
+    <line x1="0" y1="0" x2="1104" y2="0" stroke="#ffffff" stroke-opacity="0.07"/>
+    <g font-family="Inter, sans-serif">
+      <text x="0" y="30" font-size="11" fill="#5c6f86">WASM</text>
+      <text x="0" y="52" font-family="JetBrains Mono, monospace" font-size="15" fill="#e2e8f0">255,899 B</text>
+
+      <text x="220" y="30" font-size="11" fill="#5c6f86">RUST TESTS</text>
+      <text x="220" y="52" font-family="JetBrains Mono, monospace" font-size="15" fill="#e2e8f0">67 green</text>
+
+      <text x="440" y="30" font-size="11" fill="#5c6f86">JS TESTS</text>
+      <text x="440" y="52" font-family="JetBrains Mono, monospace" font-size="15" fill="#e2e8f0">1,343 green</text>
+
+      <text x="660" y="30" font-size="11" fill="#5c6f86">GOLDEN SET</text>
+      <text x="660" y="52" font-family="JetBrains Mono, monospace" font-size="15" fill="#e2e8f0">50 pairs</text>
+
+      <text x="880" y="30" font-size="11" fill="#5c6f86">EVAL F1</text>
+      <text x="880" y="52" font-family="JetBrains Mono, monospace" font-size="15" fill="#e2e8f0">87.9</text>
+    </g>
+  </g>
+</svg>

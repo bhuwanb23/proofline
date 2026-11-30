@@ -1,0 +1,1165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proofline — brand and architecture</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  :root {
+    --ink: #020617; --ink-2: #0b1424; --line: rgba(255,255,255,.08);
+    --fg: #e2e8f0; --fg-2: #94a3b8; --fg-3: #5c6f86;
+    --cyan: #22d3ee; --teal: #5eead4;
+  }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--ink); color: var(--fg);
+    font: 400 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    padding: 0 0 96px;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
+  header.hero { padding: 72px 0 40px; border-bottom: 1px solid var(--line); }
+  .mark { width: 84px; height: 84px; display: block; }
+  h1 { font-size: clamp(34px, 5vw, 52px); line-height: 1.05; letter-spacing: -1.8px;
+       font-weight: 600; margin: 28px 0 0; }
+  h1 .accent { display: block; background: linear-gradient(100deg, #5eead4, #22d3ee 45%, #38bdf8);
+               -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lede { font-size: 18px; color: var(--fg-2); max-width: 62ch; margin: 22px 0 0; }
+  .stat-strip { display: flex; flex-wrap: wrap; gap: 40px; margin: 40px 0 0;
+                padding: 22px 0 0; border-top: 1px solid var(--line); }
+  .stat b { display: block; font: 600 22px/1.2 ui-monospace, "SF Mono", monospace; color: #f1f5f9; }
+  .stat span { font: 500 11px/1 ui-monospace, monospace; letter-spacing: 1.4px;
+               color: var(--fg-3); text-transform: uppercase; }
+  h2 { font-size: 13px; letter-spacing: 2px; text-transform: uppercase;
+       color: var(--cyan); font-weight: 600; margin: 72px 0 8px; }
+  h2 + .sub { color: var(--fg-2); margin: 0 0 32px; font-size: 15px; max-width: 70ch; }
+  .asset-block { margin: 0 0 64px; }
+  .meta h3 { font-size: 21px; font-weight: 600; letter-spacing: -.5px; margin: 0 0 6px; }
+  .meta p { color: var(--fg-2); font-size: 14.5px; max-width: 74ch; margin: 0 0 8px; }
+  .path { font: 500 12px/1 ui-monospace, monospace; color: var(--fg-3); }
+  .frame { margin: 18px 0 0; border: 1px solid var(--line); border-radius: 14px;
+           overflow: hidden; background: #020617; }
+  /*
+    A 128-unit mark stretched to 1030px is a blurry wall, not a logo. The width
+    classes cap the frame at the size the asset is designed to be read at.
+  */
+  .frame.narrow { max-width: 260px; }
+  .frame.mid { max-width: 620px; }
+  .frame.wide { max-width: 100%; }
+  .asset { display: block; width: 100%; height: auto; }
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+              gap: 14px; }
+  .sw { border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .chip { height: 44px; border-radius: 6px; margin-bottom: 10px; border: 1px solid rgba(255,255,255,.09); }
+  .sw code { display: block; font: 500 12.5px/1.4 ui-monospace, monospace; color: #e2e8f0; }
+  .sw span { font-size: 12px; color: var(--fg-3); }
+  .marks { display: flex; align-items: center; gap: 22px; flex-wrap: wrap;
+           padding: 26px; border: 1px solid var(--line); border-radius: 14px; }
+  .marks img { display: block; image-rendering: -webkit-optimize-contrast; }
+  .note { border-left: 2px solid #f59e0b; padding: 2px 0 2px 14px; margin: 18px 0 0;
+          color: #cbd5e1; font-size: 14px; background: rgba(245,158,11,.05); }
+  footer { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 26px;
+           color: var(--fg-3); font-size: 13px; }
+  ul.files { list-style: none; padding: 0; margin: 8px 0 0; columns: 2 260px;
+             column-gap: 32px; font: 400 13px/2 ui-monospace, monospace; color: var(--fg-2); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div class="mark"><svg class="asset " preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Proofline">
+  <title>Proofline mark</title>
+  <defs>
+    <linearGradient id="pl-grad" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#5eead4"/>
+      <stop offset="0.4" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="pl-sheet" x1="0.25" y1="0" x2="0.75" y2="1">
+      <stop offset="0" stop-color="#101d33"/>
+      <stop offset="1" stop-color="#020617"/>
+    </linearGradient>
+    <linearGradient id="pl-glint" x1="0.15" y1="0" x2="0.65" y2="0.85">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.012"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="pl-glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2.4" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <clipPath id="pl-clip">
+      <rect x="6" y="6" width="116" height="116" rx="28"/>
+    </clipPath>
+  </defs>
+
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#pl-sheet)"/>
+  <g clip-path="url(#pl-clip)">
+    <rect x="6" y="6" width="116" height="116" fill="url(#pl-glint)"/>
+  </g>
+  <rect x="6.5" y="6.5" width="115" height="115" rx="27.5" fill="none"
+        stroke="#ffffff" stroke-opacity="0.09" stroke-width="1"/>
+
+  <!--
+    The page, with one folded corner.
+
+    ── WHY RULED LINES AND NOT A DIAGONAL ───────────────────────────────────
+    A diagonal seam was tried first, as "the line in Proofline". At 512px it
+    read as a scratch across the icon, and at 32px it vanished — it was
+    decoration with no meaning. Ruled lines do the same job and carry the
+    product: this is a document whose lines of text have been VERIFIED, and the
+    check is struck across them. That is also why the check crosses the rules
+    rather than sitting beside them.
+  -->
+  <path d="M42 28 h31 l20 20 v45 a5 5 0 0 1 -5 5 h-46 a5 5 0 0 1 -5 -5 v-60 a5 5 0 0 1 5 -5 z"
+        fill="#ffffff" fill-opacity="0.055" stroke="#ffffff" stroke-opacity="0.24" stroke-width="1.6"
+        stroke-linejoin="round"/>
+  <path d="M73 28 v14 a6 6 0 0 0 6 6 h14" fill="none"
+        stroke="#ffffff" stroke-opacity="0.28" stroke-width="1.6" stroke-linejoin="round"/>
+
+  <!-- Lines of text. Two survive to 32px; the third is the one the check cuts. -->
+  <g stroke="#ffffff" stroke-opacity="0.30" stroke-width="2.4" stroke-linecap="round">
+    <path d="M50 45 h13"/>
+    <path d="M50 55 h22"/>
+  </g>
+  <path d="M50 65 h10" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2.4" stroke-linecap="round"/>
+
+  <!--
+    THE MARK: struck across the ruled text, on the diagonal the rules are not.
+    Stroke 8.5 and vertices inset so the check stays within the page's width —
+    at 512 an earlier version burst out of the document and read as two
+    unrelated shapes.
+  -->
+  <path d="M48 68 L60 80 L88 46"
+        fill="none" stroke="url(#pl-grad)" stroke-width="8.5"
+        stroke-linecap="round" stroke-linejoin="round" filter="url(#pl-glow)"/>
+</svg>
+</div>
+    <h1>A claim is only verified
+      <span class="accent">when the evidence supports it.</span>
+    </h1>
+    <p class="lede">
+      Proofline reads a code handoff, extracts what can be proved with no model at all,
+      then asks a model to judge only those facts — and refuses any citation the parser
+      did not mint. This page is the brand and the architecture, in one file.
+    </p>
+    <div class="stat-strip">
+      <div class="stat"><b>4</b><span>parser targets</span></div>
+      <div class="stat"><b>1,410</b><span>tests green</span></div>
+      <div class="stat"><b>3</b><span>judgement layers</span></div>
+      <div class="stat"><b>0</b><span>invented citations</span></div>
+    </div>
+  </header>
+
+  <h2>The assets</h2>
+  <p class="sub">
+    Every raster file in <code>assets/png/</code> is a render of the SVG beside it —
+    there is no second drawing to drift. The SVG is the master.
+  </p>
+  
+    <section class="asset-block">
+      <div class="meta">
+        <h3>The mark</h3>
+        <p>A document whose lines have been verified — the check is struck across the ruled text, not beside it. Renders at 16px.</p>
+        <code class="path">assets/logo-mark.svg</code>
+      </div>
+      <div class="frame narrow"><svg class="asset " preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Proofline">
+  <title>Proofline mark</title>
+  <defs>
+    <linearGradient id="pl-grad" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#5eead4"/>
+      <stop offset="0.4" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="pl-sheet" x1="0.25" y1="0" x2="0.75" y2="1">
+      <stop offset="0" stop-color="#101d33"/>
+      <stop offset="1" stop-color="#020617"/>
+    </linearGradient>
+    <linearGradient id="pl-glint" x1="0.15" y1="0" x2="0.65" y2="0.85">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.012"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="pl-glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2.4" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <clipPath id="pl-clip">
+      <rect x="6" y="6" width="116" height="116" rx="28"/>
+    </clipPath>
+  </defs>
+
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#pl-sheet)"/>
+  <g clip-path="url(#pl-clip)">
+    <rect x="6" y="6" width="116" height="116" fill="url(#pl-glint)"/>
+  </g>
+  <rect x="6.5" y="6.5" width="115" height="115" rx="27.5" fill="none"
+        stroke="#ffffff" stroke-opacity="0.09" stroke-width="1"/>
+
+  <!--
+    The page, with one folded corner.
+
+    ── WHY RULED LINES AND NOT A DIAGONAL ───────────────────────────────────
+    A diagonal seam was tried first, as "the line in Proofline". At 512px it
+    read as a scratch across the icon, and at 32px it vanished — it was
+    decoration with no meaning. Ruled lines do the same job and carry the
+    product: this is a document whose lines of text have been VERIFIED, and the
+    check is struck across them. That is also why the check crosses the rules
+    rather than sitting beside them.
+  -->
+  <path d="M42 28 h31 l20 20 v45 a5 5 0 0 1 -5 5 h-46 a5 5 0 0 1 -5 -5 v-60 a5 5 0 0 1 5 -5 z"
+        fill="#ffffff" fill-opacity="0.055" stroke="#ffffff" stroke-opacity="0.24" stroke-width="1.6"
+        stroke-linejoin="round"/>
+  <path d="M73 28 v14 a6 6 0 0 0 6 6 h14" fill="none"
+        stroke="#ffffff" stroke-opacity="0.28" stroke-width="1.6" stroke-linejoin="round"/>
+
+  <!-- Lines of text. Two survive to 32px; the third is the one the check cuts. -->
+  <g stroke="#ffffff" stroke-opacity="0.30" stroke-width="2.4" stroke-linecap="round">
+    <path d="M50 45 h13"/>
+    <path d="M50 55 h22"/>
+  </g>
+  <path d="M50 65 h10" stroke="#ffffff" stroke-opacity="0.22" stroke-width="2.4" stroke-linecap="round"/>
+
+  <!--
+    THE MARK: struck across the ruled text, on the diagonal the rules are not.
+    Stroke 8.5 and vertices inset so the check stays within the page's width —
+    at 512 an earlier version burst out of the document and read as two
+    unrelated shapes.
+  -->
+  <path d="M48 68 L60 80 L88 46"
+        fill="none" stroke="url(#pl-grad)" stroke-width="8.5"
+        stroke-linecap="round" stroke-linejoin="round" filter="url(#pl-glow)"/>
+</svg>
+</div>
+    </section>
+    <section class="asset-block">
+      <div class="meta">
+        <h3>Wordmark</h3>
+        <p>Inter SemiBold at −3% tracking. The negative tracking closes the three thin letters in a row without crowding the double-o.</p>
+        <code class="path">assets/logo-wordmark.svg</code>
+      </div>
+      <div class="frame mid"><svg class="asset " preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" viewBox="20 26 596 140" role="img" aria-label="Proofline">
+  <title>Proofline wordmark</title>
+  <defs>
+    <linearGradient id="wm-grad" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#5eead4"/>
+      <stop offset="0.4" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="wm-ink" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f8fafc"/>
+      <stop offset="1" stop-color="#cbd5e1"/>
+    </linearGradient>
+  </defs>
+
+  <!--
+    The mark at 1/4 of the type height.
+
+    Optical, not mathematical: a glyph-based logo needs the mark smaller than
+    the cap height or it reads as a bullet point rather than a symbol. 36 units
+    against a 104-unit cap height is ~0.35, which is where it stops competing.
+  -->
+  <g transform="translate(8 34) scale(0.375)">
+    <rect x="6" y="6" width="116" height="116" rx="28" fill="#0b1424"/>
+    <rect x="6.5" y="6.5" width="115" height="115" rx="27.5" fill="none"
+          stroke="#ffffff" stroke-opacity="0.10" stroke-width="1"/>
+    <path d="M42 28 h31 l20 20 v45 a5 5 0 0 1 -5 5 h-46 a5 5 0 0 1 -5 -5 v-60 a5 5 0 0 1 5 -5 z"
+          fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.26" stroke-width="1.6"/>
+    <g stroke="#ffffff" stroke-opacity="0.30" stroke-width="2.4" stroke-linecap="round">
+      <path d="M50 45 h13"/>
+      <path d="M50 55 h22"/>
+    </g>
+    <path d="M48 68 L60 80 L88 46" fill="none" stroke="url(#wm-grad)"
+          stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!--
+    "Proofline" set in Inter SemiBold at -0.03em tracking.
+
+    Negative tracking is doing real work here: at display sizes the default
+    spacing in a geometric sans leaves a visible gap around the "f" and "l",
+    and "Proofline" has three of them in a row. -3% closes the word into one
+    shape without crowding the "oo".
+  -->
+  <text x="64" y="112" font-family="Inter, 'DejaVu Sans', sans-serif"
+        font-size="80" font-weight="600" letter-spacing="-2.1"
+        fill="url(#wm-ink)">Proofline</text>
+</svg>
+</div>
+    </section>
+    <section class="asset-block">
+      <div class="meta">
+        <h3>Architecture</h3>
+        <p>Three layers and four targets on one canvas. The purple guard box is the load-bearing element: a model may only cite atoms the parser minted.</p>
+        <code class="path">assets/architecture.svg</code>
+      </div>
+      <div class="frame undefined"><svg class="asset " preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1130" role="img" aria-label="Proofline architecture: three layers, four platforms, one parser">
+  <title>Proofline architecture</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#050b18"/>
+      <stop offset="0.5" stop-color="#020617"/>
+      <stop offset="1" stop-color="#060d1c"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5eead4"/>
+      <stop offset="0.45" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="cardL1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b1a2e"/><stop offset="1" stop-color="#07101f"/>
+    </linearGradient>
+    <linearGradient id="cardL2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0a1f28"/><stop offset="1" stop-color="#061218"/>
+    </linearGradient>
+    <linearGradient id="cardL3" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0d1a2b"/><stop offset="1" stop-color="#071120"/>
+    </linearGradient>
+    <filter id="softglow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="14" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 1 L8 5 L0 9 z" fill="#475569"/>
+    </marker>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0 H0 V32" fill="none" stroke="#ffffff" stroke-opacity="0.022" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="1130" fill="url(#bg)"/>
+  <rect width="1200" height="1130" fill="url(#grid)"/>
+
+  <!-- ══ HEADER ══════════════════════════════════════════════════════════ -->
+  <g transform="translate(56 46)">
+    <rect x="0" y="0" width="46" height="46" rx="12" fill="#0b1424"/>
+    <rect x="0.5" y="0.5" width="45" height="45" rx="11.5" fill="none" stroke="#ffffff" stroke-opacity="0.10"/>
+    <g transform="translate(0 0) scale(0.359)">
+      <path d="M42 28 h31 l20 20 v45 a5 5 0 0 1 -5 5 h-46 a5 5 0 0 1 -5 -5 v-60 a5 5 0 0 1 5 -5 z"
+            fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.26" stroke-width="1.6"/>
+      <g stroke="#ffffff" stroke-opacity="0.30" stroke-width="2.4" stroke-linecap="round">
+        <path d="M50 45 h13"/><path d="M50 55 h22"/>
+      </g>
+      <path d="M48 68 L60 80 L88 46" fill="none" stroke="url(#accent)"
+            stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <text x="62" y="22" font-family="Inter, sans-serif" font-size="25" font-weight="600"
+          letter-spacing="-0.7" fill="#f1f5f9">Proofline</text>
+    <text x="62" y="41" font-family="Inter, sans-serif" font-size="13.5" font-weight="400"
+          fill="#64748b">Three layers · four targets · one parser</text>
+  </g>
+  <text x="1144" y="69" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="12.5"
+        fill="#475569">PARSER_VERSION 1.2.0</text>
+  <line x1="56" y1="112" x2="1144" y2="112" stroke="#ffffff" stroke-opacity="0.07"/>
+
+  <!-- ══ LAYER 1 ═════════════════════════════════════════════════════════ -->
+  <g>
+    <!-- Layer spine: the number and name live outside the cards so the row reads
+         as a LAYER, not as four unrelated boxes. -->
+    <text x="56" y="163" font-family="JetBrains Mono, monospace" font-size="12" font-weight="500"
+          fill="#38bdf8" letter-spacing="1.6">LAYER 1</text>
+    <text x="56" y="196" font-family="Inter, sans-serif" font-size="27" font-weight="600"
+          letter-spacing="-0.8" fill="#f1f5f9">Deterministic extraction</text>
+    <text x="56" y="219" font-family="Inter, sans-serif" font-size="14" fill="#7d8ea6">
+      Rust. No model, no network. Same bytes in, same atoms out, on every target.
+    </text>
+
+    <!-- ROW OF FOUR TARGETS -->
+    <g font-family="Inter, sans-serif">
+      <!-- web -->
+      <g transform="translate(56 244)">
+        <rect width="262" height="132" rx="14" fill="url(#cardL1)" stroke="#1e3a5f" stroke-width="1"/>
+        <circle cx="26" cy="30" r="4" fill="#22d3ee"/>
+        <text x="44" y="35" font-size="16" font-weight="600" fill="#e2e8f0">Web</text>
+        <text x="26" y="66" font-family="JetBrains Mono, monospace" font-size="12.5" fill="#7dd3fc">wasm32-unknown</text>
+        <text x="26" y="86" font-family="JetBrains Mono, monospace" font-size="12.5" fill="#7dd3fc">-unknown</text>
+        
+        <text x="26" y="112" font-size="12.5" fill="#64748b">166 parity tests, green</text>
+      </g>
+      <!-- vscode -->
+      <g transform="translate(334 244)">
+        <rect width="262" height="132" rx="14" fill="url(#cardL1)" stroke="#1e3a5f" stroke-width="1"/>
+        <circle cx="26" cy="30" r="4" fill="#22d3ee"/>
+        <text x="44" y="35" font-size="16" font-weight="600" fill="#e2e8f0">VS Code</text>
+        <text x="26" y="66" font-family="JetBrains Mono, monospace" font-size="12.5" fill="#7dd3fc">x86_64 + aarch64</text>
+        <text x="26" y="86" font-family="JetBrains Mono, monospace" font-size="12.5" fill="#7dd3fc">native · stdio</text>
+        <text x="26" y="112" font-size="12.5" fill="#64748b">24 extension tests</text>
+      </g>
+      <!-- android -->
+      <g transform="translate(612 244)">
+        <rect width="262" height="132" rx="14" fill="url(#cardL1)" stroke="#1e3a5f" stroke-width="1"/>
+        <circle cx="26" cy="30" r="4" fill="#22d3ee"/>
+        <text x="44" y="35" font-size="16" font-weight="600" fill="#e2e8f0">Android</text>
+        <text x="26" y="66" font-family="JetBrains Mono, monospace" font-size="12.5" fill="#7dd3fc">arm64-v8a · armeabi</text>
+        <text x="26" y="86" font-family="JetBrains Mono, monospace" font-size="12.5" fill="#7dd3fc">-v7a · JNI .so</text>
+        <text x="26" y="112" font-size="12.5" fill="#64748b">470 KB + 321 KB, symbols verified</text>
+      </g>
+      <!-- ios -->
+      <g transform="translate(890 244)">
+        <rect width="254" height="132" rx="14" fill="url(#cardL1)" stroke="#1e3a5f" stroke-width="1"/>
+        <circle cx="26" cy="30" r="4" fill="#f59e0b"/>
+        <text x="44" y="35" font-size="16" font-weight="600" fill="#e2e8f0">iOS</text>
+        <text x="26" y="66" font-family="JetBrains Mono, monospace" font-size="12.5" fill="#a5b4c8">aarch64-apple-ios</text>
+        <text x="26" y="86" font-family="JetBrains Mono, monospace" font-size="12.5" fill="#a5b4c8">static lib .a</text>
+        <text x="26" y="112" font-size="12.5" fill="#f59e0b">written · needs macOS to link</text>
+      </g>
+    </g>
+
+    <!-- The "one binary" bracket: this is the whole claim of 4.5, drawn once. -->
+    <path d="M56 400 H1144" stroke="#22d3ee" stroke-opacity="0.25" stroke-width="1"/>
+    <path d="M56 394 V400 M1144 394 V400" stroke="#22d3ee" stroke-opacity="0.25" stroke-width="1"/>
+    <text x="600" y="420" text-anchor="middle" font-family="Inter, sans-serif" font-size="13.5" fill="#22d3ee">
+      one Rust crate · zero forks · the same atom ids on every target
+    </text>
+  </g>
+
+  <!-- ══ LAYER 2 ═════════════════════════════════════════════════════════ -->
+  <g>
+    <path d="M600 440 V478" stroke="#33506f" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <text x="56" y="502" font-family="JetBrains Mono, monospace" font-size="12" font-weight="500"
+          fill="#a78bfa" letter-spacing="1.6">LAYER 2</text>
+    <text x="56" y="535" font-family="Inter, sans-serif" font-size="27" font-weight="600"
+          letter-spacing="-0.8" fill="#f1f5f9">On-device judgement</text>
+    <text x="56" y="558" font-family="Inter, sans-serif" font-size="14" fill="#7d8ea6">
+      A model reads the atoms, not the diff. It may only cite atoms the parser minted.
+    </text>
+
+    <g transform="translate(56 582)">
+      <rect width="540" height="96" rx="14" fill="url(#cardL2)" stroke="#2a4a58"/>
+      <text x="24" y="34" font-family="Inter, sans-serif" font-size="15" font-weight="600" fill="#e2e8f0">
+        Gemini Nano — Android
+      </text>
+      <text x="24" y="58" font-family="JetBrains Mono, monospace" font-size="12" fill="#7dd3fc">
+        OnDeviceConfig(PREFER_ON_DEVICE)
+      </text>
+      <text x="24" y="78" font-family="Inter, sans-serif" font-size="12.5" fill="#64748b">
+        falls back to cloud when no Nano — the fallback is the tested path
+      </text>
+    </g>
+    <g transform="translate(612 582)">
+      <rect width="532" height="96" rx="14" fill="url(#cardL2)" stroke="#2a4a58"/>
+      <text x="24" y="34" font-family="Inter, sans-serif" font-size="15" font-weight="600" fill="#e2e8f0">
+        Apple Foundation Models — iOS
+      </text>
+      <text x="24" y="58" font-family="JetBrains Mono, monospace" font-size="12" fill="#7dd3fc">
+        LanguageModelSession + @Generable
+      </text>
+      <text x="24" y="78" font-family="Inter, sans-serif" font-size="12.5" fill="#64748b">
+        no network, no API key, nothing leaves the device
+      </text>
+    </g>
+
+    <!-- The guard: the single most important box in the diagram. -->
+    <g transform="translate(56 694)">
+      <rect width="1088" height="70" rx="12" fill="#1a1330" stroke="#6d28d9" stroke-opacity="0.45"/>
+      <text x="24" y="30" font-family="Inter, sans-serif" font-size="14.5" font-weight="600" fill="#c4b5fd">
+        Verification guard — every citation is checked against the atom list
+      </text>
+      <text x="24" y="52" font-family="JetBrains Mono, monospace" font-size="12" fill="#8b7cc4">
+        citedAtomIds ⊆ parsedAtoms ? keep verdict : 400 — a model cannot invent evidence
+      </text>
+      <g transform="translate(940 18)">
+        <rect width="124" height="34" rx="8" fill="#6d28d9" fill-opacity="0.22" stroke="#8b5cf6" stroke-opacity="0.5"/>
+        <text x="62" y="22" text-anchor="middle" font-family="JetBrains Mono, monospace"
+              font-size="12.5" fill="#ddd6fe">guardVerdict()</text>
+      </g>
+    </g>
+
+    <path d="M600 774 V806" stroke="#33506f" stroke-width="1.5"/>
+    <text x="612" y="812" font-family="Inter, sans-serif" font-size="12.5" fill="#475569">
+      SUPPORTED · CONTRADICTED · UNSUPPORTED · UNKNOWN · STALE
+    </text>
+  </g>
+
+  <!-- ══ LAYER 3 ═════════════════════════════════════════════════════════ -->
+  <g>
+    <path d="M600 812 V838" stroke="#33506f" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <text x="56" y="866" font-family="JetBrains Mono, monospace" font-size="12" font-weight="500"
+          fill="#34d399" letter-spacing="1.6">LAYER 3</text>
+    <text x="56" y="899" font-family="Inter, sans-serif" font-size="27" font-weight="600"
+          letter-spacing="-0.8" fill="#f1f5f9">Cloud escalation &amp; the measurement loop</text>
+    <text x="56" y="922" font-family="Inter, sans-serif" font-size="14" fill="#7d8ea6">
+      Only low-confidence verdicts leave the device. Overrides feed the golden set; the golden set gates
+      every prompt revision.
+    </text>
+
+    <g transform="translate(56 986)">
+      <rect width="262" height="54" rx="11" fill="url(#cardL3)" stroke="#2f4a6b"/>
+      <text x="20" y="23" font-family="Inter, sans-serif" font-size="13.5" font-weight="600" fill="#e2e8f0">Cloud judge</text>
+      <text x="20" y="42" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#7dd3fc">gemini-3.8-flash</text>
+    </g>
+    <g transform="translate(334 986)">
+      <rect width="262" height="54" rx="11" fill="url(#cardL3)" stroke="#2f4a6b"/>
+      <text x="20" y="23" font-family="Inter, sans-serif" font-size="13.5" font-weight="600" fill="#e2e8f0">Override corpus</text>
+      <text x="20" y="42" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#7dd3fc">monthly export · 4.4.3</text>
+    </g>
+    <g transform="translate(612 986)">
+      <rect width="262" height="54" rx="11" fill="url(#cardL3)" stroke="#2f4a6b"/>
+      <text x="20" y="23" font-family="Inter, sans-serif" font-size="13.5" font-weight="600" fill="#e2e8f0">Golden set</text>
+      <text x="20" y="42" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#7dd3fc">50 pairs · regression gate</text>
+    </g>
+    <g transform="translate(890 986)">
+      <rect width="254" height="54" rx="11" fill="url(#cardL3)" stroke="#2f4a6b"/>
+      <text x="20" y="23" font-family="Inter, sans-serif" font-size="13.5" font-weight="600" fill="#e2e8f0">Remote Config</text>
+      <text x="20" y="42" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#7dd3fc">prompt version, rollback</text>
+    </g>
+
+    <!-- The feedback arrow. Draws the loop that makes the system learn. -->
+    <path d="M1017 986 V968 H187 V986" fill="none" stroke="#34d399" stroke-opacity="0.42"
+          stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+    <text x="602" y="962" text-anchor="middle" font-family="Inter, sans-serif" font-size="11.5" fill="#34d399" opacity="0.85">
+      a prompt revision ships only if the golden set stays green
+    </text>
+  </g>
+
+  <line x1="56" y1="1088" x2="1144" y2="1088" stroke="#ffffff" stroke-opacity="0.06"/>
+</svg>
+</div>
+    </section>
+    <section class="asset-block">
+      <div class="meta">
+        <h3>One crate, four targets</h3>
+        <p>The §4.5 claim drawn once. Amber means written but blocked on a toolchain — the honest state of the iOS target.</p>
+        <code class="path">assets/parser-targets.svg</code>
+      </div>
+      <div class="frame undefined"><svg class="asset " preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" role="img" aria-label="One Rust crate compiled to four targets">
+  <title>One parser, four targets</title>
+  <defs>
+    <linearGradient id="tbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#050b18"/><stop offset="0.55" stop-color="#020617"/><stop offset="1" stop-color="#06101d"/>
+    </linearGradient>
+    <linearGradient id="tacc" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5eead4"/><stop offset="0.45" stop-color="#22d3ee"/><stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="tcrate" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="#132a44"/><stop offset="1" stop-color="#0a1626"/>
+    </linearGradient>
+    <filter id="tglow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="9" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <marker id="tarw" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+      <path d="M0 1 L8 5 L0 9 z" fill="#33506f"/>
+    </marker>
+    <pattern id="tgrid" width="30" height="30" patternUnits="userSpaceOnUse">
+      <path d="M30 0 H0 V30" fill="none" stroke="#ffffff" stroke-opacity="0.02" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="640" fill="url(#tbg)"/>
+  <rect width="1200" height="640" fill="url(#tgrid)"/>
+
+  <!-- ── THE CRATE ─────────────────────────────────────────────────────── -->
+  <g transform="translate(40 232)">
+    <rect width="292" height="156" rx="16" fill="url(#tcrate)" stroke="#2f6f86" stroke-width="1.4"/>
+    <text x="24" y="34" font-family="JetBrains Mono, monospace" font-size="11" fill="#22d3ee" letter-spacing="1.4">
+      packages/evidence-parser
+    </text>
+    <text x="24" y="68" font-family="Inter, sans-serif" font-size="26" font-weight="600"
+          letter-spacing="-0.9" fill="#f1f5f9">One Rust crate</text>
+    <text x="24" y="94" font-family="JetBrains Mono, monospace" font-size="12.5" fill="#8aa0bb">src/lib.rs · src/ffi.rs</text>
+    <text x="24" y="114" font-family="JetBrains Mono, monospace" font-size="12.5" fill="#8aa0bb">src/jni.rs · tests/</text>
+    <g transform="translate(24 126)">
+      <rect width="74" height="22" rx="6" fill="#22d3ee" fill-opacity="0.13" stroke="#22d3ee" stroke-opacity="0.32"/>
+      <text x="37" y="15" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#67e8f9">67 tests</text>
+      <rect x="82" width="88" height="22" rx="6" fill="#22d3ee" fill-opacity="0.13" stroke="#22d3ee" stroke-opacity="0.32"/>
+      <text x="126" y="15" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" fill="#67e8f9">0 unsound</text>
+    </g>
+  </g>
+
+  <!-- ── FOUR TARGETS ──────────────────────────────────────────────────── -->
+  <g font-family="Inter, sans-serif">
+    <!-- WEB -->
+    <g transform="translate(430 40)">
+      <rect width="330" height="118" rx="14" fill="#071120" stroke="#1e3a5f"/>
+      <rect x="0" y="0" width="4" height="118" rx="2" fill="url(#tacc)"/>
+      <circle cx="30" cy="32" r="4.5" fill="#34d399"/>
+      <text x="46" y="37" font-size="17" font-weight="600" fill="#e8eef7">web</text>
+      <text x="30" y="64" font-family="JetBrains Mono, monospace" font-size="12" fill="#7dd3fc">wasm32-unknown-unknown</text>
+      <text x="30" y="86" font-size="12" fill="#64748b">166 parity tests against the native build</text>
+      <text x="30" y="104" font-family="JetBrains Mono, monospace" font-size="11" fill="#38bdf8">✓ compiled · ✓ executed</text>
+    </g>
+    <!-- VS CODE -->
+    <g transform="translate(430 176)">
+      <rect width="330" height="118" rx="14" fill="#071120" stroke="#1e3a5f"/>
+      <rect x="0" y="0" width="4" height="118" rx="2" fill="url(#tacc)"/>
+      <circle cx="30" cy="32" r="4.5" fill="#34d399"/>
+      <text x="46" y="37" font-size="17" font-weight="600" fill="#e8eef7">VS Code</text>
+      <text x="30" y="64" font-family="JetBrains Mono, monospace" font-size="12" fill="#7dd3fc">x86_64 · aarch64 stdio</text>
+      <text x="30" y="86" font-size="12" fill="#64748b">native binary, JSON-RPC over stdio</text>
+      <text x="30" y="104" font-family="JetBrains Mono, monospace" font-size="11" fill="#38bdf8">✓ compiled · ✓ executed</text>
+    </g>
+    <!-- ANDROID -->
+    <g transform="translate(430 312)">
+      <rect width="330" height="118" rx="14" fill="#071120" stroke="#1e3a5f"/>
+      <rect x="0" y="0" width="4" height="118" rx="2" fill="url(#tacc)"/>
+      <circle cx="30" cy="32" r="4.5" fill="#34d399"/>
+      <text x="46" y="37" font-size="17" font-weight="600" fill="#e8eef7">Android</text>
+      <text x="30" y="64" font-family="JetBrains Mono, monospace" font-size="12" fill="#7dd3fc">arm64-v8a · armeabi-v7a</text>
+      <text x="30" y="86" font-size="12" fill="#64748b">470,344 B + 321,420 B · JNI .so</text>
+      <text x="30" y="104" font-family="JetBrains Mono, monospace" font-size="11" fill="#38bdf8">✓ symbols verified · ✓ JVM harness</text>
+    </g>
+    <!-- iOS -->
+    <g transform="translate(430 448)">
+      <rect width="330" height="118" rx="14" fill="#0b0f16" stroke="#4a3a1e" stroke-dasharray="5 4"/>
+      <rect x="0" y="0" width="4" height="118" rx="2" fill="#f59e0b" opacity="0.7"/>
+      <circle cx="30" cy="32" r="4.5" fill="#f59e0b"/>
+      <text x="46" y="37" font-size="17" font-weight="600" fill="#d8c9a8">iOS</text>
+      <text x="30" y="64" font-family="JetBrains Mono, monospace" font-size="12" fill="#c8a86a">aarch64-apple-ios</text>
+      <text x="30" y="86" font-size="12" fill="#8a7a5c">C ABI static lib .a, 3 symbols</text>
+      <text x="30" y="104" font-family="JetBrains Mono, monospace" font-size="11" fill="#f59e0b">◐ written · needs macOS to link</text>
+    </g>
+  </g>
+
+  <!--
+    Connectors from the crate to each target. Drawn as one bezier fan rather than
+    four straight lines: the fan is what makes "one thing, four outputs" legible
+    at a glance, which is the entire claim of §4.5.
+  -->
+  <g fill="none" stroke="#33506f" stroke-width="1.5">
+    <path d="M332 310 C 380 310, 382 99, 428 99" marker-end="url(#tarw)"/>
+    <path d="M332 310 C 380 310, 382 235, 428 235" marker-end="url(#tarw)"/>
+    <path d="M332 310 C 380 310, 382 371, 428 371" marker-end="url(#tarw)"/>
+    <path d="M332 310 C 380 310, 382 507, 428 507" stroke-dasharray="5 4" marker-end="url(#tarw)"/>
+  </g>
+
+  <!-- ── THE CLAIM ─────────────────────────────────────────────────────── -->
+  <g transform="translate(812 40)">
+    <rect width="348" height="526" rx="16" fill="#061019" stroke="#1a3550"/>
+    <text x="28" y="40" font-family="JetBrains Mono, monospace" font-size="11" fill="#22d3ee" letter-spacing="1.4">
+      THE CLAIM
+    </text>
+    <text x="28" y="76" font-family="Inter, sans-serif" font-size="21" font-weight="600"
+          letter-spacing="-0.6" fill="#f1f5f9">Zero logic</text>
+    <text x="28" y="102" font-family="Inter, sans-serif" font-size="21" font-weight="600"
+          letter-spacing="-0.6" fill="#f1f5f9">divergence</text>
+
+    <text x="28" y="140" font-family="Inter, sans-serif" font-size="12.5" fill="#8aa0bb">The same diff, parsed on</text>
+    <text x="28" y="159" font-family="Inter, sans-serif" font-size="12.5" fill="#8aa0bb">every target, must yield the</text>
+    <text x="28" y="178" font-family="Inter, sans-serif" font-size="12.5" fill="#8aa0bb">same atom ids. Not "similar" —</text>
+    <text x="28" y="197" font-family="Inter, sans-serif" font-size="12.5" fill="#8aa0bb">byte-identical payloads.</text>
+
+    <line x1="28" y1="222" x2="320" y2="222" stroke="#ffffff" stroke-opacity="0.08"/>
+
+    <text x="28" y="252" font-family="Inter, sans-serif" font-size="12" fill="#64748b">FIXTURE</text>
+    <text x="28" y="276" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#7dd3fc">c-harness/capture.c</text>
+    <text x="28" y="296" font-family="Inter, sans-serif" font-size="11.5" fill="#64748b">Real JSON, captured from the host</text>
+    <text x="28" y="314" font-family="Inter, sans-serif" font-size="11.5" fill="#64748b">build, reused verbatim in the Kotlin</text>
+    <text x="28" y="332" font-family="Inter, sans-serif" font-size="11.5" fill="#64748b">and Swift test suites.</text>
+
+    <line x1="28" y1="356" x2="320" y2="356" stroke="#ffffff" stroke-opacity="0.08"/>
+
+    <text x="28" y="386" font-family="Inter, sans-serif" font-size="12" fill="#64748b">THE BOUNDARY BUGS THIS FOUND</text>
+    <g font-family="Inter, sans-serif" font-size="11.5" fill="#a8b8cb">
+      <circle cx="33" cy="407" r="2.5" fill="#f43f5e"/>
+      <text x="44" y="411">null jstring read as empty string</text>
+      <circle cx="33" cy="431" r="2.5" fill="#f43f5e"/>
+      <text x="44" y="435">loadLibrary caching its own failure</text>
+      <circle cx="33" cy="455" r="2.5" fill="#f43f5e"/>
+      <text x="44" y="459">optional deps in the wasm graph</text>
+    </g>
+    <text x="28" y="486" font-family="Inter, sans-serif" font-size="11" fill="#5c6f86">
+      None are visible in a browser demo.
+    </text>
+    <text x="28" y="503" font-family="Inter, sans-serif" font-size="11" fill="#5c6f86">
+      All three break a real device.
+    </text>
+  </g>
+
+  <!-- legend -->
+  <g transform="translate(430 610)" font-family="Inter, sans-serif" font-size="11.5">
+    <circle cx="0" cy="0" r="4" fill="#34d399"/>
+    <text x="12" y="4" fill="#7d8ea6">compiled and executed in this environment</text>
+    <circle cx="290" cy="0" r="4" fill="#f59e0b"/>
+    <text x="302" y="4" fill="#7d8ea6">written, blocked on a toolchain</text>
+  </g>
+</svg>
+</div>
+    </section>
+    <section class="asset-block">
+      <div class="meta">
+        <h3>The pipeline</h3>
+        <p>A single handoff end to end. The dashed branch is the exception, not a stage: cloud escalation happens only on low confidence.</p>
+        <code class="path">assets/layer-pipeline.svg</code>
+      </div>
+      <div class="frame undefined"><svg class="asset " preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" role="img" aria-label="A handoff moving through the three layers">
+  <title>One handoff, three layers</title>
+  <defs>
+    <linearGradient id="lbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#050b18"/><stop offset="0.5" stop-color="#020617"/><stop offset="1" stop-color="#06101d"/>
+    </linearGradient>
+    <linearGradient id="lacc" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22d3ee"/><stop offset="0.5" stop-color="#818cf8"/><stop offset="1" stop-color="#34d399"/>
+    </linearGradient>
+    <linearGradient id="lflow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22d3ee"/><stop offset="0.5" stop-color="#818cf8"/><stop offset="1" stop-color="#34d399"/>
+    </linearGradient>
+    <filter id="lglow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="7" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <marker id="larw" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 1 L8 5 L0 9 z" fill="#5b7391"/>
+    </marker>
+    <pattern id="lgrid" width="30" height="30" patternUnits="userSpaceOnUse">
+      <path d="M30 0 H0 V30" fill="none" stroke="#ffffff" stroke-opacity="0.02" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="660" fill="url(#lbg)"/>
+  <rect width="1200" height="660" fill="url(#lgrid)"/>
+
+  <!-- HEADER -->
+  <text x="48" y="52" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#22d3ee" letter-spacing="1.6">THE PIPELINE</text>
+  <text x="48" y="90" font-family="Inter, sans-serif" font-size="30" font-weight="600" letter-spacing="-1" fill="#f1f5f9">
+    One handoff, three layers
+  </text>
+  <text x="48" y="118" font-family="Inter, sans-serif" font-size="13.5" fill="#7d8ea6">
+    The diff never reaches a model. The model never invents evidence. And nothing leaves the device unless it has to.
+  </text>
+
+  <!-- ══ STAGE 1: THE INPUT ══════════════════════════════════════════════ -->
+  <g transform="translate(48 158)">
+    <rect width="212" height="196" rx="14" fill="#070f1c" stroke="#1a2b40"/>
+    <text x="20" y="30" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#475569" letter-spacing="1.2">INPUT</text>
+    <g font-family="JetBrains Mono, monospace" font-size="10.5">
+      <text x="20" y="58" fill="#3f5a75">diff --git a/src/x.ts</text>
+      <text x="20" y="76" fill="#3f5a75">@@ -12,7 +12,9 @@</text>
+      <text x="20" y="94" fill="#4b7a5c">+ if (!claim.verdict)</text>
+      <text x="20" y="112" fill="#4b7a5c">+   return fallback();</text>
+      <text x="20" y="130" fill="#7a4b4b">- return claim.verdict</text>
+      <text x="20" y="156" fill="#3f5a75">--- test output ---</text>
+      <text x="20" y="174" fill="#4b7a5c">PASS src/claims.test.ts</text>
+    </g>
+    <text x="20" y="196" font-family="Inter, sans-serif" font-size="11" fill="#c2410c"></text>
+  </g>
+
+  <!-- flow -->
+  <path d="M272 256 H322" stroke="#5b7391" stroke-width="2" marker-end="url(#larw)"/>
+
+  <!-- ══ STAGE 2: LAYER 1 ════════════════════════════════════════════════ -->
+  <g transform="translate(336 158)">
+    <rect width="252" height="196" rx="14" fill="#071522" stroke="#2f6f86" stroke-width="1.3"/>
+    <text x="20" y="30" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#22d3ee" letter-spacing="1.2">LAYER 1 · RUST</text>
+    <text x="20" y="58" font-family="Inter, sans-serif" font-size="16" font-weight="600" fill="#e8eef7">Deterministic</text>
+    <text x="20" y="78" font-family="Inter, sans-serif" font-size="16" font-weight="600" fill="#e8eef7">extraction</text>
+    <g font-family="JetBrains Mono, monospace" font-size="10.5" fill="#7dd3fc">
+      <text x="20" y="106">parseEvidence(diff, tests)</text>
+      <text x="20" y="126">→ diffStats · testStats</text>
+      <text x="20" y="146">→ 14 evidence atoms</text>
+    </g>
+    <text x="20" y="172" font-family="Inter, sans-serif" font-size="10.5" fill="#5c6f86">no network · no model · 1.2 MB wasm</text>
+  </g>
+
+  <path d="M600 256 H650" stroke="#5b7391" stroke-width="2" marker-end="url(#larw)"/>
+
+  <!-- ══ STAGE 3: LAYER 2 ════════════════════════════════════════════════ -->
+  <g transform="translate(664 158)">
+    <rect width="252" height="196" rx="14" fill="#0d1226" stroke="#4c4a8f" stroke-width="1.3"/>
+    <text x="20" y="30" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#a5b4fc" letter-spacing="1.2">LAYER 2 · ON-DEVICE</text>
+    <text x="20" y="58" font-family="Inter, sans-serif" font-size="16" font-weight="600" fill="#e8eef7">Judgement</text>
+    <text x="20" y="78" font-family="Inter, sans-serif" font-size="16" font-weight="600" fill="#e8eef7">over atoms</text>
+    <g font-family="JetBrains Mono, monospace" font-size="10.5" fill="#a5b4fc">
+      <text x="20" y="106">Nano / Foundation Models</text>
+      <text x="20" y="126">reads atoms, never the diff</text>
+      <text x="20" y="146">cites atom ids only</text>
+    </g>
+    <rect x="20" y="160" width="212" height="24" rx="6" fill="#6d28d9" fill-opacity="0.2" stroke="#8b5cf6" stroke-opacity="0.45"/>
+    <text x="126" y="176" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#ddd6fe">
+      guardVerdict() checks every cite
+    </text>
+  </g>
+
+  <path d="M928 256 H978" stroke="#5b7391" stroke-width="2" marker-end="url(#larw)"/>
+
+  <!-- ══ STAGE 4: THE VERDICT ════════════════════════════════════════════ -->
+  <g transform="translate(992 158)">
+    <rect width="160" height="196" rx="14" fill="#061019" stroke="#1a3550"/>
+    <text x="16" y="30" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#475569" letter-spacing="1.2">OUTPUT</text>
+    <g transform="translate(16 46)">
+      <rect width="128" height="30" rx="7" fill="#7f1d1d" fill-opacity="0.28" stroke="#f43f5e" stroke-opacity="0.45"/>
+      <text x="64" y="20" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#fda4af">CONTRADICTED</text>
+    </g>
+    <g font-family="JetBrains Mono, monospace" font-size="9.5" fill="#7d8ea6">
+      <text x="16" y="100">cited: 3 atoms</text>
+      <text x="16" y="116">confidence 0.91</text>
+      <text x="16" y="132">source: on-device</text>
+      <text x="16" y="148">stayed local ✓</text>
+    </g>
+    <text x="16" y="176" font-family="Inter, sans-serif" font-size="10" fill="#34d399">nothing sent to a server</text>
+  </g>
+
+  <!--
+    THE LOW-CONFIDENCE BRANCH.
+
+    Drawn as a separate path DOWN from layer 2 rather than a fourth stage, because
+    it is not a stage — it is the exception, and it only happens when the guard
+    passes a verdict the model was not sure about. Drawing it in the main flow
+    would imply every handoff goes to the cloud, which is the opposite of the
+    product's claim.
+  -->
+  <g>
+    <path d="M790 354 V404 H600" fill="none" stroke="#33506f" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <path d="M600 404 V446" fill="none" stroke="#33506f" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#larw)"/>
+    <text x="806" y="386" font-family="Inter, sans-serif" font-size="11" fill="#5c6f86">
+      only when confidence &lt; threshold
+    </text>
+
+    <g transform="translate(336 460)">
+      <rect width="528" height="86" rx="13" fill="#081624" stroke="#2f4a6b"/>
+      <text x="22" y="30" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#7dd3fc" letter-spacing="1.2">LAYER 3 · CLOUD</text>
+      <text x="22" y="56" font-family="Inter, sans-serif" font-size="14" font-weight="600" fill="#e8eef7">
+        Escalation, then the measurement loop
+      </text>
+      <text x="22" y="76" font-family="Inter, sans-serif" font-size="11.5" fill="#64748b">
+        Overrides → override corpus → golden set → prompt revision, gated by regression
+      </text>
+      <text x="506" y="56" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="11" fill="#38bdf8">~9% of claims</text>
+    </g>
+  </g>
+
+  <!-- ══ THE NUMBERS ═════════════════════════════════════════════════════ -->
+  <g transform="translate(48 578)">
+    <line x1="0" y1="0" x2="1104" y2="0" stroke="#ffffff" stroke-opacity="0.07"/>
+    <g font-family="Inter, sans-serif">
+      <text x="0" y="30" font-size="11" fill="#5c6f86">WASM</text>
+      <text x="0" y="52" font-family="JetBrains Mono, monospace" font-size="15" fill="#e2e8f0">255,899 B</text>
+
+      <text x="220" y="30" font-size="11" fill="#5c6f86">RUST TESTS</text>
+      <text x="220" y="52" font-family="JetBrains Mono, monospace" font-size="15" fill="#e2e8f0">67 green</text>
+
+      <text x="440" y="30" font-size="11" fill="#5c6f86">JS TESTS</text>
+      <text x="440" y="52" font-family="JetBrains Mono, monospace" font-size="15" fill="#e2e8f0">1,343 green</text>
+
+      <text x="660" y="30" font-size="11" fill="#5c6f86">GOLDEN SET</text>
+      <text x="660" y="52" font-family="JetBrains Mono, monospace" font-size="15" fill="#e2e8f0">50 pairs</text>
+
+      <text x="880" y="30" font-size="11" fill="#5c6f86">EVAL F1</text>
+      <text x="880" y="52" font-family="JetBrains Mono, monospace" font-size="15" fill="#e2e8f0">87.9</text>
+    </g>
+  </g>
+</svg>
+</div>
+    </section>
+    <section class="asset-block">
+      <div class="meta">
+        <h3>The PMF gate</h3>
+        <p>Three metrics on three different populations. Organic is drawn short, because a gate illustration where everything passes hides what the gate does.</p>
+        <code class="path">assets/pmf-gate.svg</code>
+      </div>
+      <div class="frame undefined"><svg class="asset " preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 740" role="img" aria-label="The PMF gate: three metrics that each have to clear their own bar">
+  <title>The PMF gate</title>
+  <defs>
+    <linearGradient id="pbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#050b18"/><stop offset="0.5" stop-color="#020617"/><stop offset="1" stop-color="#060d1c"/>
+    </linearGradient>
+    <linearGradient id="pgreen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#34d399"/><stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="pamber" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fbbf24"/><stop offset="1" stop-color="#f59e0b"/>
+    </linearGradient>
+    <filter id="pglow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="8" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <pattern id="pgrid" width="30" height="30" patternUnits="userSpaceOnUse">
+      <path d="M30 0 H0 V30" fill="none" stroke="#ffffff" stroke-opacity="0.02" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="740" fill="url(#pbg)"/>
+  <rect width="1200" height="740" fill="url(#pgrid)"/>
+
+  <!-- HEADER -->
+  <text x="48" y="56" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#22d3ee" letter-spacing="1.6">§4.6 — THE PHASE 4 EXIT GATE</text>
+  <text x="48" y="94" font-family="Inter, sans-serif" font-size="32" font-weight="600" letter-spacing="-1.1" fill="#f1f5f9">
+    Three metrics, three populations
+  </text>
+  <text x="48" y="122" font-family="Inter, sans-serif" font-size="14" fill="#7d8ea6">
+    Different denominator for each. A report that prints them side by side invites reading all three as a share of
+  </text>
+  <text x="48" y="142" font-family="Inter, sans-serif" font-size="14" fill="#7d8ea6">
+    “users”. They are not — and the gap between them is the diagnosis.
+  </text>
+
+  <!-- ══ THE THREE BARS ═══════════════════════════════════════════════════ -->
+  <g>
+    <!-- — Sean Ellis — -->
+    <g transform="translate(48 190)">
+      <text x="0" y="0" font-family="Inter, sans-serif" font-size="15.5" font-weight="600" fill="#e2e8f0">
+        Sean Ellis
+      </text>
+      <text x="0" y="22" font-family="Inter, sans-serif" font-size="12.5" fill="#64748b">
+        who would be “very disappointed”
+      </text>
+
+      <!-- track -->
+      <rect x="0" y="40" width="620" height="26" rx="13" fill="#0a1526" stroke="#1a2b40"/>
+      <!-- the score -->
+      <rect x="0" y="40" width="325" height="26" rx="13" fill="url(#pgreen)" opacity="0.85" filter="url(#pglow)"/>
+      <!-- the bar -->
+      <line x1="248" y1="30" x2="248" y2="76" stroke="#f8fafc" stroke-width="2.5" stroke-dasharray="4 3"/>
+      <text x="248" y="88" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#f8fafc">bar 40%</text>
+
+      <text x="640" y="58" font-family="Inter, sans-serif" font-size="14" fill="#94a3b8">
+        <tspan font-family="JetBrains Mono, monospace" font-weight="600" fill="#f1f5f9">of respondents</tspan>
+      </text>
+      <text x="0" y="106" font-family="Inter, sans-serif" font-size="11.5" fill="#5c6f86">
+        “No longer use” excluded from the denominator — and counted on the page, because that exclusion is half the diagnosis.
+      </text>
+    </g>
+
+    <!-- — Retention — -->
+    <g transform="translate(48 344)">
+      <text x="0" y="0" font-family="Inter, sans-serif" font-size="15.5" font-weight="600" fill="#e2e8f0">
+        28-day cohort retention
+      </text>
+      <text x="0" y="22" font-family="Inter, sans-serif" font-size="12.5" fill="#64748b">
+        activated in 28 days, verified in 7 — the PRIMARY metric
+      </text>
+      <rect x="0" y="40" width="620" height="26" rx="13" fill="#0a1526" stroke="#1a2b40"/>
+      <rect x="0" y="40" width="390" height="26" rx="13" fill="url(#pgreen)" opacity="0.85" filter="url(#pglow)"/>
+      <line x1="372" y1="30" x2="372" y2="76" stroke="#f8fafc" stroke-width="2.5" stroke-dasharray="4 3"/>
+      <text x="372" y="88" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#f8fafc">bar 60%</text>
+      <text x="640" y="58" font-family="Inter, sans-serif" font-size="14" fill="#94a3b8">
+        <tspan font-family="JetBrains Mono, monospace" font-weight="600" fill="#f1f5f9">of activated teams</tspan>
+      </text>
+      <text x="0" y="106" font-family="Inter, sans-serif" font-size="11.5" fill="#5c6f86">
+        All-time retention is trend only: its denominator can only grow, so it falls for structural reasons.
+      </text>
+    </g>
+
+    <!-- — Organic — -->
+    <g transform="translate(48 498)">
+      <text x="0" y="0" font-family="Inter, sans-serif" font-size="15.5" font-weight="600" fill="#e2e8f0">
+        Organic growth
+      </text>
+      <text x="0" y="22" font-family="Inter, sans-serif" font-size="12.5" fill="#64748b">
+        “a colleague told me” — word of mouth, not merely unpaid
+      </text>
+      <rect x="0" y="40" width="620" height="26" rx="13" fill="#0a1526" stroke="#1a2b40"/>
+      <rect x="0" y="40" width="86" height="26" rx="13" fill="url(#pamber)" opacity="0.9"/>
+      <line x1="124" y1="30" x2="124" y2="76" stroke="#f8fafc" stroke-width="2.5" stroke-dasharray="4 3"/>
+      <text x="124" y="88" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#f8fafc">bar 20%</text>
+      <text x="640" y="58" font-family="Inter, sans-serif" font-size="14" fill="#94a3b8">
+        <tspan font-family="JetBrains Mono, monospace" font-weight="600" fill="#f1f5f9">of signups</tspan>
+      </text>
+      <text x="0" y="106" font-family="Inter, sans-serif" font-size="11.5" fill="#5c6f86">
+        A viral launch is 100% organic acquisition and 0% word of mouth. The gate measures the second.
+      </text>
+    </g>
+  </g>
+
+  <!-- ══ THE FOUR DIAGNOSES ═══════════════════════════════════════════════ -->
+  <g transform="translate(48 636)">
+    <text x="0" y="0" font-family="JetBrains Mono, monospace" font-size="11" fill="#34d399" letter-spacing="1.4">
+      §4.6.6 — WHEN IT DOESN’T CLOSE
+    </text>
+    <g font-family="Inter, sans-serif" font-size="12" fill="#8aa0bb">
+      <text x="0" y="26"><tspan fill="#f43f5e">SE low · retention high</tspan> → deepen the aha; double down on the CONTRADICTORY verdict</text>
+      <text x="0" y="46"><tspan fill="#f43f5e">SE high · retention low</tspan> → shorten time-to-verify; integrations; better weekly summary</text>
+      <text x="0" y="66"><tspan fill="#f43f5e">organic low · others hold</tspan> → add a share mechanism — “Verified by Proofline” footer</text>
+      <text x="0" y="86"><tspan fill="#f43f5e">all low</tspan> → revisit the ICP. The only case that permits a pivot.</text>
+    </g>
+  </g>
+</svg>
+</div>
+    </section>
+    <section class="asset-block">
+      <div class="meta">
+        <h3>Social preview</h3>
+        <p>1280×630, the GitHub link-card size.</p>
+        <code class="path">assets/social-preview.svg</code>
+      </div>
+      <div class="frame wide"><svg class="asset " preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="Proofline — a claim is only verified when the evidence supports it">
+  <title>Proofline</title>
+  <defs>
+    <linearGradient id="sbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#050d1a"/><stop offset="0.45" stop-color="#020617"/><stop offset="1" stop-color="#07121f"/>
+    </linearGradient>
+    <linearGradient id="sacc" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#5eead4"/><stop offset="0.45" stop-color="#22d3ee"/><stop offset="1" stop-color="#38bdf8"/>
+    </linearGradient>
+    <linearGradient id="sink" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cbd5e1"/>
+    </linearGradient>
+    <radialGradient id="sbloom" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity="0.20"/>
+      <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="sglow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="3" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <pattern id="sgrid" width="34" height="34" patternUnits="userSpaceOnUse">
+      <path d="M34 0 H0 V34" fill="none" stroke="#ffffff" stroke-opacity="0.024" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="630" fill="url(#sbg)"/>
+  <rect width="1200" height="630" fill="url(#sgrid)"/>
+  <ellipse cx="920" cy="120" rx="420" ry="300" fill="url(#sbloom)"/>
+
+  <!-- ── MARK ──────────────────────────────────────────────────────────── -->
+  <g transform="translate(80 78) scale(0.62)">
+    <rect x="6" y="6" width="116" height="116" rx="28" fill="#0b1424"/>
+    <rect x="6.5" y="6.5" width="115" height="115" rx="27.5" fill="none"
+          stroke="#ffffff" stroke-opacity="0.11"/>
+    <path d="M42 28 h31 l20 20 v45 a5 5 0 0 1 -5 5 h-46 a5 5 0 0 1 -5 -5 v-60 a5 5 0 0 1 5 -5 z"
+          fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.26" stroke-width="1.6"/>
+    <path d="M73 28 v14 a6 6 0 0 0 6 6 h14" fill="none"
+          stroke="#ffffff" stroke-opacity="0.28" stroke-width="1.6"/>
+    <g stroke="#ffffff" stroke-opacity="0.30" stroke-width="2.4" stroke-linecap="round">
+      <path d="M50 45 h13"/><path d="M50 55 h22"/>
+    </g>
+    <path d="M48 68 L60 80 L88 46" fill="none" stroke="url(#sacc)"
+          stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round" filter="url(#sglow)"/>
+  </g>
+
+  <text x="178" y="128" font-family="Inter, sans-serif" font-size="34" font-weight="600"
+        letter-spacing="-1" fill="url(#sink)">Proofline</text>
+  <text x="180" y="152" font-family="JetBrains Mono, monospace" font-size="12.5" fill="#5c7590">
+    evidence-bound verification
+  </text>
+
+  <!-- ── HEADLINE ──────────────────────────────────────────────────────── -->
+  <text x="80" y="268" font-family="Inter, sans-serif" font-size="58" font-weight="600"
+        letter-spacing="-2.2" fill="#f8fafc">A claim is only verified</text>
+  <text x="80" y="336" font-family="Inter, sans-serif" font-size="58" font-weight="600"
+        letter-spacing="-2.2" fill="#f8fafc">when the evidence</text>
+  <text x="80" y="404" font-family="Inter, sans-serif" font-size="58" font-weight="600"
+        letter-spacing="-2.2" fill="url(#sacc)">actually supports it.</text>
+
+  <text x="84" y="450" font-family="Inter, sans-serif" font-size="17.5" fill="#8aa0bb">
+    One Rust parser, four targets, and a guard that will not let a model invent a citation.
+  </text>
+
+  <!-- ── PROOF STRIP ───────────────────────────────────────────────────── -->
+  <g transform="translate(80 500)" font-family="Inter, sans-serif">
+    <line x1="0" y1="0" x2="1040" y2="0" stroke="#ffffff" stroke-opacity="0.08"/>
+    <g transform="translate(0 26)">
+      <text x="0" y="0" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#4d6478" letter-spacing="1.2">PARSER</text>
+      <text x="0" y="22" font-family="JetBrains Mono, monospace" font-size="14" fill="#cbd5e1">4 targets</text>
+    </g>
+    <g transform="translate(210 26)">
+      <text x="0" y="0" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#4d6478" letter-spacing="1.2">TESTS</text>
+      <text x="0" y="22" font-family="JetBrains Mono, monospace" font-size="14" fill="#cbd5e1">1,410 green</text>
+    </g>
+    <g transform="translate(420 26)">
+      <text x="0" y="0" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#4d6478" letter-spacing="1.2">CITATIONS</text>
+      <text x="0" y="22" font-family="JetBrains Mono, monospace" font-size="14" fill="#cbd5e1">guard-checked</text>
+    </g>
+    <g transform="translate(630 26)">
+      <text x="0" y="0" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#4d6478" letter-spacing="1.2">INFERENCE</text>
+      <text x="0" y="22" font-family="JetBrains Mono, monospace" font-size="14" fill="#cbd5e1">on-device</text>
+    </g>
+    <g transform="translate(840 26)">
+      <text x="0" y="0" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#4d6478" letter-spacing="1.2">LICENCE</text>
+      <text x="0" y="22" font-family="JetBrains Mono, monospace" font-size="14" fill="#cbd5e1">source available</text>
+    </g>
+  </g>
+</svg>
+</div>
+    </section>
+
+  <h2>Palette</h2>
+  <p class="sub">
+    Taken from the app itself, not invented for the deck. Slate for the surface,
+    sky and cyan for anything the machine proved, emerald for a pass, amber for
+    unverified, rose for a contradiction. The palette is a verdict legend.
+  </p>
+  <div class="swatches">
+      <div class="sw">
+        <div class="chip" style="background:#020617"></div>
+        <code>#020617</code>
+        <span>ink / page</span>
+      </div>
+      <div class="sw">
+        <div class="chip" style="background:#0b1424"></div>
+        <code>#0b1424</code>
+        <span>ink / tile</span>
+      </div>
+      <div class="sw">
+        <div class="chip" style="background:#38bdf8"></div>
+        <code>#38bdf8</code>
+        <span>sky — trace</span>
+      </div>
+      <div class="sw">
+        <div class="chip" style="background:#22d3ee"></div>
+        <code>#22d3ee</code>
+        <span>cyan — verified</span>
+      </div>
+      <div class="sw">
+        <div class="chip" style="background:#5eead4"></div>
+        <code>#5eead4</code>
+        <span>teal — highlight</span>
+      </div>
+      <div class="sw">
+        <div class="chip" style="background:#34d399"></div>
+        <code>#34d399</code>
+        <span>emerald — pass</span>
+      </div>
+      <div class="sw">
+        <div class="chip" style="background:#f59e0b"></div>
+        <code>#f59e0b</code>
+        <span>amber — unverified</span>
+      </div>
+      <div class="sw">
+        <div class="chip" style="background:#f43f5e"></div>
+        <code>#f43f5e</code>
+        <span>rose — contradicted</span>
+      </div>
+  </div>
+
+  <h2>The mark, at size</h2>
+  <p class="sub">
+    A favicon is where identity either survives or dies. Rendered from the same
+    SVG at 16, 32, 64 and 128 — no separate small-size drawing.
+  </p>
+  <div class="marks">
+    <img src="png/logo-mark-16.png"  width="16"  height="16"  alt="16px">
+    <img src="png/logo-mark-32.png"  width="32"  height="32"  alt="32px">
+    <img src="png/logo-mark-64.png"  width="64"  height="64"  alt="64px">
+    <img src="png/logo-mark-128.png" width="128" height="128" alt="128px">
+    <span style="color:#5c6f86;font-size:13px">
+      The PNG marks are referenced from <code>assets/png/</code> — this page is
+      self-contained for the SVGs only.
+    </span>
+  </div>
+
+  <div class="note">
+    <strong>Read the amber.</strong> In the architecture diagrams, amber marks work that
+    is written but was never compiled here: the iOS static library needs macOS, and the
+    Kotlin and Swift UI has never been rendered. Everything in green was compiled and
+    executed in this repository.
+  </div>
+
+  <h2>Files</h2>
+  <ul class="files">
+    <li>assets/logo-mark.svg</li>
+    <li>assets/logo-wordmark.svg</li>
+    <li>assets/architecture.svg</li>
+    <li>assets/parser-targets.svg</li>
+    <li>assets/layer-pipeline.svg</li>
+    <li>assets/pmf-gate.svg</li>
+    <li>assets/social-preview.svg</li>
+    <li>assets/png/*.png</li>
+    <li>scripts/render-assets.mjs</li>
+    <li>scripts/build-showcase.mjs</li>
+  </ul>
+
+  <footer>
+    Proofline — Phase 4. Rendered with Chromium; see
+    <code>scripts/render-assets.mjs</code> for why ImageMagick could not be used.
+  </footer>
+</div>
+</body>
+</html>

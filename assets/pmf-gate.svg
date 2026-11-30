@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 740" width="1200" height="740" role="img" aria-label="The PMF gate: three metrics that each have to clear their own bar">
+  <title>The PMF gate</title>
+  <defs>
+    <linearGradient id="pbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#050b18"/><stop offset="0.5" stop-color="#020617"/><stop offset="1" stop-color="#060d1c"/>
+    </linearGradient>
+    <linearGradient id="pgreen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#34d399"/><stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="pamber" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fbbf24"/><stop offset="1" stop-color="#f59e0b"/>
+    </linearGradient>
+    <filter id="pglow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="8" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <pattern id="pgrid" width="30" height="30" patternUnits="userSpaceOnUse">
+      <path d="M30 0 H0 V30" fill="none" stroke="#ffffff" stroke-opacity="0.02" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="740" fill="url(#pbg)"/>
+  <rect width="1200" height="740" fill="url(#pgrid)"/>
+
+  <!-- HEADER -->
+  <text x="48" y="56" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#22d3ee" letter-spacing="1.6">§4.6 — THE PHASE 4 EXIT GATE</text>
+  <text x="48" y="94" font-family="Inter, sans-serif" font-size="32" font-weight="600" letter-spacing="-1.1" fill="#f1f5f9">
+    Three metrics, three populations
+  </text>
+  <text x="48" y="122" font-family="Inter, sans-serif" font-size="14" fill="#7d8ea6">
+    Different denominator for each. A report that prints them side by side invites reading all three as a share of
+  </text>
+  <text x="48" y="142" font-family="Inter, sans-serif" font-size="14" fill="#7d8ea6">
+    “users”. They are not — and the gap between them is the diagnosis.
+  </text>
+
+  <!-- ══ THE THREE BARS ═══════════════════════════════════════════════════ -->
+  <g>
+    <!-- — Sean Ellis — -->
+    <g transform="translate(48 190)">
+      <text x="0" y="0" font-family="Inter, sans-serif" font-size="15.5" font-weight="600" fill="#e2e8f0">
+        Sean Ellis
+      </text>
+      <text x="0" y="22" font-family="Inter, sans-serif" font-size="12.5" fill="#64748b">
+        who would be “very disappointed”
+      </text>
+
+      <!-- track -->
+      <rect x="0" y="40" width="620" height="26" rx="13" fill="#0a1526" stroke="#1a2b40"/>
+      <!-- the score -->
+      <rect x="0" y="40" width="325" height="26" rx="13" fill="url(#pgreen)" opacity="0.85" filter="url(#pglow)"/>
+      <!-- the bar -->
+      <line x1="248" y1="30" x2="248" y2="76" stroke="#f8fafc" stroke-width="2.5" stroke-dasharray="4 3"/>
+      <text x="248" y="88" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#f8fafc">bar 40%</text>
+
+      <text x="640" y="58" font-family="Inter, sans-serif" font-size="14" fill="#94a3b8">
+        <tspan font-family="JetBrains Mono, monospace" font-weight="600" fill="#f1f5f9">of respondents</tspan>
+      </text>
+      <text x="0" y="106" font-family="Inter, sans-serif" font-size="11.5" fill="#5c6f86">
+        “No longer use” excluded from the denominator — and counted on the page, because that exclusion is half the diagnosis.
+      </text>
+    </g>
+
+    <!-- — Retention — -->
+    <g transform="translate(48 344)">
+      <text x="0" y="0" font-family="Inter, sans-serif" font-size="15.5" font-weight="600" fill="#e2e8f0">
+        28-day cohort retention
+      </text>
+      <text x="0" y="22" font-family="Inter, sans-serif" font-size="12.5" fill="#64748b">
+        activated in 28 days, verified in 7 — the PRIMARY metric
+      </text>
+      <rect x="0" y="40" width="620" height="26" rx="13" fill="#0a1526" stroke="#1a2b40"/>
+      <rect x="0" y="40" width="390" height="26" rx="13" fill="url(#pgreen)" opacity="0.85" filter="url(#pglow)"/>
+      <line x1="372" y1="30" x2="372" y2="76" stroke="#f8fafc" stroke-width="2.5" stroke-dasharray="4 3"/>
+      <text x="372" y="88" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#f8fafc">bar 60%</text>
+      <text x="640" y="58" font-family="Inter, sans-serif" font-size="14" fill="#94a3b8">
+        <tspan font-family="JetBrains Mono, monospace" font-weight="600" fill="#f1f5f9">of activated teams</tspan>
+      </text>
+      <text x="0" y="106" font-family="Inter, sans-serif" font-size="11.5" fill="#5c6f86">
+        All-time retention is trend only: its denominator can only grow, so it falls for structural reasons.
+      </text>
+    </g>
+
+    <!-- — Organic — -->
+    <g transform="translate(48 498)">
+      <text x="0" y="0" font-family="Inter, sans-serif" font-size="15.5" font-weight="600" fill="#e2e8f0">
+        Organic growth
+      </text>
+      <text x="0" y="22" font-family="Inter, sans-serif" font-size="12.5" fill="#64748b">
+        “a colleague told me” — word of mouth, not merely unpaid
+      </text>
+      <rect x="0" y="40" width="620" height="26" rx="13" fill="#0a1526" stroke="#1a2b40"/>
+      <rect x="0" y="40" width="86" height="26" rx="13" fill="url(#pamber)" opacity="0.9"/>
+      <line x1="124" y1="30" x2="124" y2="76" stroke="#f8fafc" stroke-width="2.5" stroke-dasharray="4 3"/>
+      <text x="124" y="88" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11.5" fill="#f8fafc">bar 20%</text>
+      <text x="640" y="58" font-family="Inter, sans-serif" font-size="14" fill="#94a3b8">
+        <tspan font-family="JetBrains Mono, monospace" font-weight="600" fill="#f1f5f9">of signups</tspan>
+      </text>
+      <text x="0" y="106" font-family="Inter, sans-serif" font-size="11.5" fill="#5c6f86">
+        A viral launch is 100% organic acquisition and 0% word of mouth. The gate measures the second.
+      </text>
+    </g>
+  </g>
+
+  <!-- ══ THE FOUR DIAGNOSES ═══════════════════════════════════════════════ -->
+  <g transform="translate(48 636)">
+    <text x="0" y="0" font-family="JetBrains Mono, monospace" font-size="11" fill="#34d399" letter-spacing="1.4">
+      §4.6.6 — WHEN IT DOESN’T CLOSE
+    </text>
+    <g font-family="Inter, sans-serif" font-size="12" fill="#8aa0bb">
+      <text x="0" y="26"><tspan fill="#f43f5e">SE low · retention high</tspan> → deepen the aha; double down on the CONTRADICTORY verdict</text>
+      <text x="0" y="46"><tspan fill="#f43f5e">SE high · retention low</tspan> → shorten time-to-verify; integrations; better weekly summary</text>
+      <text x="0" y="66"><tspan fill="#f43f5e">organic low · others hold</tspan> → add a share mechanism — “Verified by Proofline” footer</text>
+      <text x="0" y="86"><tspan fill="#f43f5e">all low</tspan> → revisit the ICP. The only case that permits a pivot.</text>
+    </g>
+  </g>
+</svg>

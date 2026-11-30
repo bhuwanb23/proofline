@@ -116,6 +116,7 @@ function requiresEmulator(): TestEnv {
 }
 
 const ALICE = "alice";
+const BOB = "bob";
 const MALLORY = "mallory";
 
 const HANDOFF = "h1";
@@ -1749,5 +1750,187 @@ describe("4.3.2 — githubInstallations are server-written only", () => {
   it("denies an anonymous read", async () => {
     const anon = requiresEmulator().unauthenticatedContext().firestore();
     await expect(anon.doc(`githubInstallations/${ALICE}`).get()).rejects.toThrow();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 4.6 — PMF instrumentation                                          */
+/* ------------------------------------------------------------------ */
+
+describe("surveys — an answer is given once and never edited", () => {
+  const valid = {
+    question: "sean_ellis_v1",
+    answer: "very_disappointed",
+    verificationCount: 7,
+    createdAt: "2026-11-27T10:00:00.000Z",
+  };
+
+  it("allows a user to record their own answer", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(db.doc(`surveys/${ALICE}/responses/r1`).set(valid)).resolves.toBeUndefined();
+  });
+
+  it("rejects an answer that can be edited later", async () => {
+    /*
+     * The score is `very_disappointed / qualifying`. A respondent who could
+     * rewrite their answer after seeing the dashboard could move it, and the
+     * whole point of the number is that it was given before anyone knew what it
+     * would be. Immutability makes the freeze structural.
+     */
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await db.doc(`surveys/${ALICE}/responses/r1`).set(valid);
+    await expect(
+      db.doc(`surveys/${ALICE}/responses/r1`).update({ answer: "not_disappointed" })
+    ).rejects.toThrow();
+  });
+
+  it("rejects an answer outside the four options", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`surveys/${ALICE}/responses/r2`).set({ ...valid, answer: "loved_it" })
+    ).rejects.toThrow();
+  });
+
+  it("rejects the wrong question id, so two instruments cannot be pooled", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`surveys/${ALICE}/responses/r3`).set({ ...valid, question: "nps_v1" })
+    ).rejects.toThrow();
+  });
+
+  it("rejects writing an answer into ANOTHER user's survey", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(db.doc(`surveys/${BOB}/responses/r1`).set(valid)).rejects.toThrow();
+  });
+
+  it("rejects extra fields, so the schema cannot grow by accident", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`surveys/${ALICE}/responses/r4`).set({ ...valid, email: "a@b.c" })
+    ).rejects.toThrow();
+  });
+
+  it("denies reading another user's answers", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(BOB).firestore();
+    await expect(db.doc(`surveys/${ALICE}/responses/r1`).get()).rejects.toThrow();
+  });
+});
+
+describe("userAttribution — the signup answer", () => {
+  it("allows a user to record their own attribution", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`userAttribution/${ALICE}`).set({
+        source: "colleague",
+        otherText: null,
+        createdAt: "2026-11-27T10:00:00.000Z",
+      })
+    ).resolves.toBeUndefined();
+  });
+
+  it("accepts every option 4.6.4 offers", async () => {
+    const testEnv = requiresEmulator();
+    /*
+     * A distinct user per option, because the document is create-only: the
+     * rules deny update and delete, so re-using one UID would attempt a second
+     * create and fail for the right reason but the wrong test.
+     */
+    const sources = ["colleague", "twitter", "reddit", "search", "blog", "other"];
+    for (const [i, source] of sources.entries()) {
+      const uid = `attr-user-${i}`;
+      const db = testEnv.authenticatedContext(uid).firestore();
+      await expect(
+        db.doc(`userAttribution/${uid}`).set({
+          source,
+          createdAt: "2026-11-27T10:00:00.000Z",
+        })
+      ).resolves.toBeUndefined();
+    }
+  });
+
+  it("rejects deleting an attribution record", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await db.doc(`userAttribution/${ALICE}`).set({
+      source: "blog",
+      createdAt: "2026-11-27T10:00:00.000Z",
+    });
+    await expect(db.doc(`userAttribution/${ALICE}`).delete()).rejects.toThrow();
+  });
+
+  it("rejects an unknown source", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`userAttribution/${ALICE}`).set({
+        source: "hackernews",
+        createdAt: "2026-11-27T10:00:00.000Z",
+      })
+    ).rejects.toThrow();
+  });
+
+  it("rejects re-answering to move the organic-growth rate", async () => {
+    /*
+     * A user who could edit this could change a number about the market in
+     * response to seeing it. One answer, frozen.
+     */
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await db.doc(`userAttribution/${ALICE}`).set({
+      source: "twitter",
+      createdAt: "2026-11-27T10:00:00.000Z",
+    });
+    await expect(
+      db.doc(`userAttribution/${ALICE}`).update({ source: "colleague" })
+    ).rejects.toThrow();
+  });
+
+  it("bounds otherText, which the dashboard renders", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc(`userAttribution/${ALICE}`).set({
+        source: "other",
+        otherText: "a".repeat(201),
+        createdAt: "2026-11-27T10:00:00.000Z",
+      })
+    ).rejects.toThrow();
+  });
+});
+
+describe("analytics — aggregates no client may read", () => {
+  it("denies reading the retention aggregates", async () => {
+    /*
+     * These documents aggregate across users: the retention rate is all
+     * activated users, the organic rate is every signup. They contain no claim
+     * text, but they describe the business. A per-user read grant on an
+     * aggregate is how aggregates leak.
+     *
+     * The 4.6.5 dashboard reads them through a callable, not this path.
+     */
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(db.doc("analytics/retention/weeks/2026-W48").get()).rejects.toThrow();
+  });
+
+  it("denies writing an analytics document from a client", async () => {
+    const testEnv = requiresEmulator();
+    const db = testEnv.authenticatedContext(ALICE).firestore();
+    await expect(
+      db.doc("analytics/retention/weeks/2026-W48").set({ cohortRate: 1 })
+    ).rejects.toThrow();
+  });
+
+  it("denies an anonymous read", async () => {
+    const anon = requiresEmulator().unauthenticatedContext().firestore();
+    await expect(anon.doc("analytics/retention/weeks/2026-W48").get()).rejects.toThrow();
   });
 });
