@@ -1,11 +1,5 @@
 {
-  "conditions": [
-    {
-      "name": "IsLocalDev",
-      "expression": "app.build == 'debug'",
-      "tagColor": "GREEN"
-    }
-  ],
+  "conditions": [],
   "parameters": {
     "claim_extraction_prompt_version": {
       "defaultValue": {
@@ -18,14 +12,14 @@
       "defaultValue": {
         "value": "0.7"
       },
-      "description": "DEPRECATED (4.4.5). Superseded by cloud_escalation_thresholds, which carries one threshold per claim type. Retained unchanged \u2014 same value, same NUMBER type \u2014 so clients built before 4.4 keep working; see docs/39. Do not edit this value: it no longer drives escalation for any client that reads the new key.",
+      "description": "DEPRECATED compatibility key. Superseded by cloud_escalation_thresholds; retained so older clients continue to work. Do not edit.",
       "valueType": "NUMBER"
     },
     "cloud_escalation_thresholds": {
       "defaultValue": {
         "value": "{\"default\":0.7,\"completion\":0.65,\"test_result\":0.5,\"review_status\":0.75,\"deployment\":0.8,\"other\":0.7}"
       },
-      "description": "4.4.5 \u2014 per-claim-type escalation thresholds, as a JSON object. Escalate when abstraction confidence is BELOW the threshold for the run's claim types. Tuned monthly from override data; no code deploy needed. Must be valueType STRING/JSON: the old NUMBER key cannot hold this, and reading a JSON string with getNumber() returns 0, which silently disables escalation.",
+      "description": "Per-claim-type confidence thresholds encoded as JSON. Escalation occurs below the applicable threshold and can be tuned without a code deploy.",
       "valueType": "JSON"
     },
     "extraction_model_id": {

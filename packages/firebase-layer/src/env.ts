@@ -20,6 +20,12 @@ interface ImportMetaEnvLike {
   readonly [key: string]: string | boolean | undefined;
 }
 
+declare global {
+  interface ImportMetaEnv {
+    readonly VITE_APPCHECK_DEBUG_TOKEN?: string;
+  }
+}
+
 function readEnv(): ImportMetaEnvLike {
   // `import.meta.env` is injected by Vite. Guarded so this module can also be
   // imported in a plain Node test without a bundler.
@@ -56,11 +62,17 @@ export function getFirebaseEnv(): FirebaseEnv {
 }
 
 export function getDebugToken(): string | undefined {
-  return opt("VITE_APPCHECK_DEBUG_TOKEN");
+  // Vite injects arbitrary VITE_* keys at build time; the shared package's
+  // ambient ImportMetaEnv type only declares the standard DEV flag.
+  // @ts-expect-error VITE_APPCHECK_DEBUG_TOKEN is supplied by Vite.
+  const value = import.meta.env?.VITE_APPCHECK_DEBUG_TOKEN;
+  return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
 export function getRecaptchaSiteKey(): string | undefined {
-  return opt("VITE_APPCHECK_RECAPTCHA_SITE_KEY");
+  // @ts-expect-error VITE_APPCHECK_RECAPTCHA_SITE_KEY is supplied by Vite.
+  const value = import.meta.env.VITE_APPCHECK_RECAPTCHA_SITE_KEY;
+  return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
 /**

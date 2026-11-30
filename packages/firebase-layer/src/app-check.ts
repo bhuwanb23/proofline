@@ -57,8 +57,17 @@ export function __resetAppCheckForTests(): void {
 export function initAppCheck(app: FirebaseApp): AppCheck {
   if (appCheckInstance) return appCheckInstance;
 
+  // Vite replaces this at build time; the package typecheck does not load
+  // Vite's ambient ImportMeta declarations.
+  // @ts-expect-error DEV is provided by Vite in the web build.
+  const isDevelopmentBuild = import.meta.env.DEV === true;
+  const hostname = typeof window !== "undefined" ? window.location.hostname : "localhost";
+  const isLocalHost = ["localhost", "127.0.0.1", "[::1]", "::1"].includes(hostname);
+
   const plan = planAppCheck({
-    hostname: typeof window !== "undefined" ? window.location.hostname : "localhost",
+    // A production preview served on localhost must use the hosted provider
+    // when a production reCAPTCHA key is present.
+    hostname: !isDevelopmentBuild && isLocalHost ? "production.local" : hostname,
     debugToken: getDebugToken(),
     recaptchaSiteKey: getRecaptchaSiteKey(),
     recaptchaProduct: getRecaptchaProduct(),
@@ -71,7 +80,7 @@ export function initAppCheck(app: FirebaseApp): AppCheck {
     throw new Error(`App Check misconfigured: ${plan.reason}`);
   }
 
-  if (plan.provider === "debug") {
+  if (isDevelopmentBuild && plan.provider === "debug") {
     // Must be assigned BEFORE initializeAppCheck: the SDK reads this global
     // inside initializeDebugMode(), which initializeAppCheck calls first.
     (

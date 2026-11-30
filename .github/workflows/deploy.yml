@@ -49,6 +49,9 @@ jobs:
       # reach production hosting at all.
       - name: Verify no App Check debug pathway in the artifact
         run: pnpm verify:build
+        env:
+          VITE_APPCHECK_RECAPTCHA_SITE_KEY: ${{ vars.VITE_APPCHECK_RECAPTCHA_SITE_KEY }}
+          PROOFLINE_REQUIRE_RECAPTCHA_KEY: "true"
 
       - uses: FirebaseExtended/action-hosting-deploy@v0
         with:

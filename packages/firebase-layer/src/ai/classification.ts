@@ -15,7 +15,7 @@ import {
 import type { FirebaseApp } from "firebase/app";
 import { type GuardedVerdict, fallbackVerdict, guardVerdict } from "./guard";
 import { normalizeConfidence, normalizeReasoning, normalizeVerdict } from "./normalize";
-import { JUDGEMENT_SYSTEM_INSTRUCTION, buildVerdictPrompt } from "./prompts";
+import { JUDGEMENT_SYSTEM_INSTRUCTION, buildVerdictPrompt } from "./prompts/index";
 import { AI_CALL_DEADLINE_MS, withDeadline, withRetry } from "./retry";
 import { verdictResponseSchema } from "./schemas";
 import { computeStaleness } from "./staleness";

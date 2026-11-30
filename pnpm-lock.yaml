@@ -99,6 +99,9 @@ importers:
 
   functions:
     dependencies:
+      '@proofline/beta-metrics':
+        specifier: workspace:^
+        version: link:../packages/beta-metrics
       firebase-admin:
         specifier: ^13.0.0
         version: 13.10.0(@firebase/app-compat@0.5.23)(@firebase/app@0.16.7)
@@ -130,6 +133,9 @@ importers:
 
   packages/firebase-layer:
     dependencies:
+      '@proofline/beta-metrics':
+        specifier: workspace:*
+        version: link:../beta-metrics
       '@proofline/shared-types':
         specifier: workspace:*
         version: link:../shared-types
@@ -193,6 +199,15 @@ importers:
       react:
         specifier: ^18.3.1
         version: 18.3.1
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  packages/vscode-extension:
+    devDependencies:
+      '@types/vscode':
+        specifier: ^1.85.0
+        version: 1.146.0
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -1557,6 +1572,9 @@ packages:
 
   '@types/triple-beam@1.3.5':
     resolution: {integrity: sha512-6WaYesThRMCl19iryMYP7/x2OVgCtbIVflDGFpWnb9irXI3UjYE4AzmYuiUKY1AJstGijoY+MgUszMgRxIYTYw==}
+
+  '@types/vscode@1.146.0':
+    resolution: {integrity: sha512-OtU25faeM997QQsW+D07FN9cX06j+EEI4aQaPw/UO3HWlCM39N1W7fG8ewhdZKluut31KffyMsmDzJzgMu6t8Q==}
 
   '@vitejs/plugin-react@4.7.0':
     resolution: {integrity: sha512-gUu9hwfWvvEDBBmgtAowQCojwZmJ5mcLn3aufeCsitijs3+f2NsrPtlAWIR6OPiqljl96GVCUbLe0HyqIpVaoA==}
@@ -5626,6 +5644,8 @@ snapshots:
   '@types/tough-cookie@4.0.5': {}
 
   '@types/triple-beam@1.3.5': {}
+
+  '@types/vscode@1.146.0': {}
 
   '@vitejs/plugin-react@4.7.0(vite@6.4.6(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))':
     dependencies:

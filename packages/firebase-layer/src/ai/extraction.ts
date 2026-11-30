@@ -24,7 +24,7 @@ import {
   normalizeConfidence,
   recoverClaimsArray,
 } from "./normalize";
-import { buildExtractionPromptFromInput, getExtractionSystemInstruction } from "./prompts";
+import { buildExtractionPromptFromInput, getExtractionSystemInstruction } from "./prompts/index";
 import { AI_CALL_DEADLINE_MS, DEVICE_INIT_DEADLINE_MS, withDeadline, withRetry } from "./retry";
 import { type NoteKind, extractionResponseSchema } from "./schemas";
 import { detectTemporalMarker } from "./staleness";

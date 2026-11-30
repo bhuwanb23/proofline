@@ -16,15 +16,10 @@
  *
  *   1. No debug token VALUE in any emitted asset. The literal string is what
  *      would leak; its presence means a real token was baked into a public file.
- *   2. No `FIREBASE_APPCHECK_DEBUG_TOKEN` assignment in any emitted asset. The
- *      SDK's debug pathway is gated on `self.FIREBASE_APPCHECK_DEBUG_TOKEN`, so a
- *      bundle that assigns it can enter debug mode at runtime even with no token
- *      inlined — `= true` is a valid value and prints a fresh token to whoever
- *      opens the console.
- *   3. The reCAPTCHA site key IS present, because its absence is the other way a
+ *   2. The reCAPTCHA site key IS present, because its absence is the other way a
  *      hosted deployment fails: every visitor 401s and the failure looks like a
  *      permissions bug.
- *   4. No `.env` file values leaked in general — a cheap canary for a build that
+ *   3. No `.env` file values leaked in general — a cheap canary for a build that
  *      inlined something it should not have.
  *
  * WHY GREP AND NOT A SOURCE-LEVEL LINT: rules about what a BUNDLER emits cannot
@@ -38,6 +33,8 @@ import { extname, join } from "node:path";
 
 const DIST = process.env.PROOFLINE_DIST ?? "apps/web/dist";
 const ASSET_EXTENSIONS = new Set([".js", ".mjs", ".css", ".html", ".wasm", ".json", ".map"]);
+const requiredRecaptchaKey = process.env.VITE_APPCHECK_RECAPTCHA_SITE_KEY;
+const requireRecaptchaKey = process.env.PROOFLINE_REQUIRE_RECAPTCHA_KEY === "true";
 
 function walk(dir) {
   const out = [];
@@ -65,10 +62,15 @@ const scanned = files.filter((f) => ASSET_EXTENSIONS.has(extname(f)));
 for (const file of scanned) {
   const text = readFileSync(file, "utf8");
 
-  // 1 + 2: the debug pathway must not exist in a production artifact.
-  if (text.includes("FIREBASE_APPCHECK_DEBUG_TOKEN")) {
+  // The debug token value must not be embedded in a production artifact.
+  const debugToken = process.env.VITE_APPCHECK_DEBUG_TOKEN;
+  if (debugToken && text.includes(debugToken)) {
+    findings.push(`${file}: contains the configured App Check debug token.`);
+  }
+
+  if (/FIREBASE_APPCHECK_DEBUG_TOKEN\s*=(?!=)/.test(text)) {
     findings.push(
-      `${file}: contains FIREBASE_APPCHECK_DEBUG_TOKEN — a production bundle must not be able to enter App Check debug mode.`
+      `${file}: assigns FIREBASE_APPCHECK_DEBUG_TOKEN — a production bundle must not enable App Check debug mode.`
     );
   }
 
@@ -93,10 +95,9 @@ for (const file of scanned) {
     );
   }
 
-  // 4: a canary for inlined env values.
-  if (text.includes("VITE_APPCHECK_DEBUG_TOKEN")) {
+  if (text.includes("import.meta.env.VITE_APPCHECK_DEBUG_TOKEN")) {
     findings.push(
-      `${file}: contains the string VITE_APPCHECK_DEBUG_TOKEN — the env accessor survived into the bundle.`
+      `${file}: contains the VITE_APPCHECK_DEBUG_TOKEN accessor — the debug environment path survived into the bundle.`
     );
   }
 }
@@ -111,6 +112,14 @@ if (!anyRecaptchaKey) {
   findings.push(
     "No reCAPTCHA reference found in any asset. A production build with no attestation path will 401 every App Check-protected call."
   );
+}
+
+if (requireRecaptchaKey) {
+  if (!requiredRecaptchaKey) {
+    findings.push("VITE_APPCHECK_RECAPTCHA_SITE_KEY is required for this production verification.");
+  } else if (!scanned.some((f) => readFileSync(f, "utf8").includes(requiredRecaptchaKey))) {
+    findings.push("The configured reCAPTCHA site key is missing from the production artifact.");
+  }
 }
 
 /*

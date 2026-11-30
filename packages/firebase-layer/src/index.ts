@@ -96,8 +96,8 @@ export {
   getExtractionSystemInstruction,
   listPromptVersions,
   MAX_VERDICT_PROMPT_CHARS,
-} from "./ai/prompts";
-export type { ExtractionPromptParts } from "./ai/prompts";
+} from "./ai/prompts/index";
+export type { ExtractionPromptParts } from "./ai/prompts/index";
 export {
   EXTRACTION_RESPONSE_JSON_SCHEMA,
   VERDICT_RESPONSE_JSON_SCHEMA,
